@@ -41,6 +41,7 @@ httpGet:
 
 {{- if .Values.manifests.deployment_api }}
 {{- $envAll := . }}
+{{- $cephResources := and .Values.manifests.ceph_resources (eq .Values.storage "rbd") }}
 
 {{- $mounts_glance_api := .Values.pod.mounts.glance_api.glance_api }}
 {{- $mounts_glance_api_init := .Values.pod.mounts.glance_api.init_container }}
@@ -336,7 +337,16 @@ spec:
             defaultMode: 0444
         - name: ceph-keyring
           secret:
+{{- if $cephResources }}
+            {{- /* The key of the CephClient in ceph-resources.yaml, under the
+            file name the mounts below already read. */}}
+            secretName: rook-ceph-client-{{ .Values.conf.glance.rbd.rbd_store_user }}
+            items:
+              - key: userKey
+                path: key
+{{- else }}
             secretName: {{ .Values.secrets.rbd | quote }}
+{{- end }}
 {{- end }}
 {{- if eq .Values.storage "cinder" }}
         - name: host-rootfs

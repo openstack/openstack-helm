@@ -1,0 +1,94 @@
+{{/*
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/}}
+
+{{- /*
+Ceph custom resources declaring the pools and the cephx users of the internal
+RBD volume backend and of the Ceph backup driver, instead of the storage-init
+and backup-storage-init jobs creating them with the Ceph administrative key.
+Rook reconciles them through an external CephCluster in this namespace, and
+writes each user's key into the secret rook-ceph-client-<user> in this
+namespace, which the volume and backup pods mount directly. Those pods wait
+for the resources to be Ready. See values_overrides/cinder/ceph-crd.yaml.
+*/}}
+{{- $volume := eq "true" (include "cinder.utils.ceph_resources_volume" .) }}
+{{- $backup := eq "true" (include "cinder.utils.ceph_resources_backup" .) }}
+{{- if or $volume $backup }}
+{{- $envAll := . }}
+{{- if and $volume .Values.manifests.job_storage_init }}
+{{- fail "manifests.ceph_resources replaces the storage-init job for the internal RBD backend, set manifests.job_storage_init to false" }}
+{{- end }}
+{{- if and $backup .Values.manifests.job_backup_storage_init }}
+{{- fail "manifests.ceph_resources replaces the backup-storage-init job for the Ceph backup driver, set manifests.job_backup_storage_init to false" }}
+{{- end }}
+
+{{- /* Each entry renders one pool and one client. The osd caps are the ones
+the storage-init scripts set. The volume user is not limited to a pool:
+nova-compute uses the same user, also for its own pool. The backup user is
+limited to the backup pool. */}}
+{{- $resources := list }}
+{{- if $volume }}
+{{- $backend := index .Values.conf.backends .Values.ceph_client.internal_ceph_backend }}
+{{- $resources = append $resources (dict "component" "volume" "pool" $backend.rbd_pool "size" (index .Values.conf.ceph.pools $backend.rbd_pool).replication "user" $backend.rbd_user "osd" "profile rbd") }}
+{{- end }}
+{{- if $backup }}
+{{- $pool := .Values.conf.cinder.DEFAULT.backup_ceph_pool }}
+{{- $resources = append $resources (dict "component" "backup" "pool" $pool "size" .Values.conf.ceph.pools.backup.replication "user" .Values.conf.cinder.DEFAULT.backup_ceph_user "osd" (printf "profile rbd pool=%s" $pool)) }}
+{{- end }}
+{{- if and $volume $backup (eq (index $resources 0).user (index $resources 1).user) }}
+{{- fail "manifests.ceph_resources needs different users for the volume backend and the backup driver, each CephClient sets the caps of one user" }}
+{{- end }}
+
+{{- range $resource := $resources }}
+{{- /* The pool name is metadata.name: Rook allows spec.name only for its
+built-in pools. The user name goes in spec.name, and metadata.name names the
+key secret, so it is the user name as well. */}}
+{{- range $name := list $resource.pool $resource.user }}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" $name) }}
+{{- fail (printf "%s is not a valid Kubernetes object name, which manifests.ceph_resources needs" $name) }}
+{{- end }}
+{{- end }}
+---
+apiVersion: ceph.rook.io/v1
+kind: CephBlockPool
+metadata:
+  name: {{ $resource.pool }}
+  labels:
+{{ tuple $envAll "cinder" (printf "%s-ceph-pool" $resource.component) | include "helm-toolkit.snippets.kubernetes_metadata_labels" | indent 4 }}
+  annotations:
+    {{- /* Deleting the resource asks Rook to delete the pool. */}}
+    helm.sh/resource-policy: keep
+spec:
+  {{- /* On the default root this is the placement of replicated_rule.
+  conf.ceph.pools.<pool>.crush_rule is not used: Rook has no field for a rule
+  name. */}}
+  failureDomain: host
+  replicated:
+    size: {{ $resource.size }}
+  {{- /* Not conf.ceph.pools.<pool>.app_name: rbd is the application of an RBD
+  pool, and the one for which Rook runs rbd pool init. */}}
+  application: rbd
+---
+apiVersion: ceph.rook.io/v1
+kind: CephClient
+metadata:
+  name: {{ $resource.user }}
+  labels:
+{{ tuple $envAll "cinder" (printf "%s-ceph-client" $resource.component) | include "helm-toolkit.snippets.kubernetes_metadata_labels" | indent 4 }}
+spec:
+  name: {{ $resource.user }}
+  caps:
+    mon: profile rbd
+    osd: {{ $resource.osd }}
+{{- end }}
+{{- end }}

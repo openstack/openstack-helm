@@ -1,0 +1,53 @@
+{{/*
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/}}
+
+{{- /*
+A Ceph custom resource declaring the pool of the rbd images backend, instead of
+the storage-init job creating it with the Ceph administrative key. Rook
+reconciles it through an external CephCluster in this namespace, and
+nova-compute waits for it to be Ready.
+Nova uses the cinder user, which the cinder chart declares, so there is no
+CephClient here. See values_overrides/nova/ceph-crd.yaml.
+*/}}
+{{- if and .Values.manifests.ceph_resources .Values.conf.ceph.enabled .Values.manifests.job_storage_init }}
+{{- fail "manifests.ceph_resources replaces the storage-init job, set manifests.job_storage_init to false" }}
+{{- end }}
+{{- if and .Values.manifests.ceph_resources .Values.conf.ceph.enabled (eq .Values.conf.nova.libvirt.images_type "rbd") }}
+{{- $envAll := . }}
+{{- $pool := .Values.conf.nova.libvirt.images_rbd_pool }}
+{{- /* The pool name is metadata.name: Rook allows spec.name only for its
+built-in pools. */}}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" $pool) }}
+{{- fail (printf "%s is not a valid Kubernetes object name, which manifests.ceph_resources needs" $pool) }}
+{{- end }}
+---
+apiVersion: ceph.rook.io/v1
+kind: CephBlockPool
+metadata:
+  name: {{ $pool }}
+  labels:
+{{ tuple $envAll "nova" "ceph-pool" | include "helm-toolkit.snippets.kubernetes_metadata_labels" | indent 4 }}
+  annotations:
+    {{- /* Deleting the resource asks Rook to delete the pool. */}}
+    helm.sh/resource-policy: keep
+spec:
+  {{- /* On the default root this is the placement of replicated_rule.
+  rbd_pool.crush_rule is not used: Rook has no field for a rule name. */}}
+  failureDomain: host
+  replicated:
+    size: {{ .Values.rbd_pool.replication }}
+  {{- /* Not rbd_pool.app_name: rbd is the application of an RBD pool, and the
+  one for which Rook runs rbd pool init. */}}
+  application: rbd
+{{- end }}

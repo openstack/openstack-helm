@@ -1,0 +1,68 @@
+{{/*
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/}}
+
+{{- /*
+Ceph custom resources declaring the pool and the cephx user of the rbd store,
+instead of the storage-init job creating them with the Ceph administrative
+key. Rook reconciles them through an external CephCluster in this namespace,
+and writes the user's key into the secret rook-ceph-client-<user> in this
+namespace, which glance-api mounts directly. glance-api waits for both
+resources to be Ready. See values_overrides/glance/ceph-crd.yaml.
+*/}}
+{{- if and .Values.manifests.ceph_resources (eq .Values.storage "rbd") }}
+{{- $envAll := . }}
+{{- if .Values.manifests.job_storage_init }}
+{{- fail "manifests.ceph_resources replaces the storage-init job for the rbd store, set manifests.job_storage_init to false" }}
+{{- end }}
+{{- $rbd := .Values.conf.glance.rbd }}
+{{- /* The pool name is metadata.name: Rook allows spec.name only for its
+built-in pools. The user name goes in spec.name, and metadata.name names the
+key secret, so it is the user name as well. */}}
+{{- range $name := list $rbd.rbd_store_pool $rbd.rbd_store_user }}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" $name) }}
+{{- fail (printf "%s is not a valid Kubernetes object name, which manifests.ceph_resources needs" $name) }}
+{{- end }}
+{{- end }}
+---
+apiVersion: ceph.rook.io/v1
+kind: CephBlockPool
+metadata:
+  name: {{ $rbd.rbd_store_pool }}
+  labels:
+{{ tuple $envAll "glance" "ceph-pool" | include "helm-toolkit.snippets.kubernetes_metadata_labels" | indent 4 }}
+  annotations:
+    {{- /* Deleting the resource asks Rook to delete the pool. */}}
+    helm.sh/resource-policy: keep
+spec:
+  {{- /* On the default root this is the placement of replicated_rule.
+  rbd_store_crush_rule is not used: Rook has no field for a rule name. */}}
+  failureDomain: host
+  replicated:
+    size: {{ $rbd.rbd_store_replication }}
+  {{- /* Not rbd_store_pool_app_name: rbd is the application of an RBD pool,
+  and the one for which Rook runs rbd pool init. */}}
+  application: rbd
+---
+apiVersion: ceph.rook.io/v1
+kind: CephClient
+metadata:
+  name: {{ $rbd.rbd_store_user }}
+  labels:
+{{ tuple $envAll "glance" "ceph-client" | include "helm-toolkit.snippets.kubernetes_metadata_labels" | indent 4 }}
+spec:
+  name: {{ $rbd.rbd_store_user }}
+  caps:
+    mon: profile rbd
+    osd: profile rbd pool={{ $rbd.rbd_store_pool }}
+{{- end }}

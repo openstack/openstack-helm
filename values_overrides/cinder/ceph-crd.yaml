@@ -1,0 +1,71 @@
+---
+# Declare the pools and the cephx users of the internal RBD volume backend and
+# of the Ceph backup driver as CephBlockPool and CephClient custom resources
+# (templates/ceph-resources.yaml), instead of creating them in the
+# storage-init and backup-storage-init jobs with the Ceph administrative key.
+# The jobs are not needed at all: Rook writes each key into
+# rook-ceph-client-<user> in this namespace, and the volume and backup pods
+# mount it from there.
+#
+# Rook reconciles the resources through an external CephCluster in this
+# namespace, which has to exist before this chart is deployed; see
+# roles/deploy-ceph/tasks/external.yaml.
+#
+# Backends on an external Ceph cluster are not affected. The
+# backup-storage-init job does nothing for the swift and posix backup drivers,
+# so disabling it is safe for them too.
+
+manifests:
+  ceph_resources: true
+  job_storage_init: false
+  job_backup_storage_init: false
+
+# The volume and backup pods wait until Rook has created the pool and the user
+# of the rbd1 backend, and has written the key secret they mount. With the
+# Ceph backup driver, add its pool and user (backup_ceph_pool and
+# backup_ceph_user) to the backup list. Helm replaces a list when several
+# values files set it, so these lists repeat the Keystone Users and Endpoint
+# that the volume and backup pods wait for by default.
+dependencies:
+  static:
+    volume: &ceph
+      custom_resources:
+        - apiVersion: keystone.osh.openstack.org/v1alpha1
+          kind: User
+          name: cinder-cinder
+          conditions:
+            - type: Ready
+        - apiVersion: keystone.osh.openstack.org/v1alpha1
+          kind: User
+          name: cinder-nova
+          conditions:
+            - type: Ready
+        - apiVersion: keystone.osh.openstack.org/v1alpha1
+          kind: User
+          name: cinder-swift
+          conditions:
+            - type: Ready
+        - apiVersion: keystone.osh.openstack.org/v1alpha1
+          kind: User
+          name: cinder-service
+          conditions:
+            - type: Ready
+        - apiVersion: keystone.osh.openstack.org/v1alpha1
+          kind: Endpoint
+          name: cinder-volumev3
+          conditions:
+            - type: Ready
+        - apiVersion: ceph.rook.io/v1
+          kind: CephBlockPool
+          name: cinder.volumes
+          fields:
+            - key: status.phase
+              value: Ready
+        - apiVersion: ceph.rook.io/v1
+          kind: CephClient
+          name: cinder
+          fields:
+            - key: status.phase
+              value: Ready
+    backup: *ceph
+...
