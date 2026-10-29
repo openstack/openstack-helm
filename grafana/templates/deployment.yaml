@@ -12,6 +12,27 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */}}
 
+{{- define "grafanaLivenessProbeTemplate" }}
+{{- $port := tuple "grafana" "internal" "grafana" . | include "helm-toolkit.endpoints.endpoint_port_lookup" }}
+{{- if .Values.manifests.mariadb_db }}
+exec:
+  command:
+    - sh
+    - -c
+    - |
+      if [ "$GF_DATABASE_URL" != "$(cat /etc/grafana/db/GF_DATABASE_URL)" ]; then
+        echo "GF_DATABASE_URL differs from the grafana-db-conn secret" >&2
+        exit 1
+      fi
+      # BusyBox wget ignores no_proxy: -Y off keeps it off a proxy.
+      exec wget -Y off -q -O /dev/null http://127.0.0.1:{{ $port }}/api/health
+{{- else }}
+httpGet:
+  path: /api/health
+  port: {{ $port }}
+{{- end }}
+{{- end }}
+
 {{- if .Values.manifests.deployment }}
 {{- /* Wait for the Connection to report Ready. The dependency resolver reads
 the values, so add it there. */}}
@@ -111,6 +132,13 @@ spec:
               port: {{ tuple "grafana" "internal" "grafana" . | include "helm-toolkit.endpoints.endpoint_port_lookup" }}
             initialDelaySeconds: 30
             timeoutSeconds: 30
+{{- /* /api/health fails while grafana cannot reach its database. After a
+password rotation it can keep passing on the connections grafana already has,
+while new ones are denied. So with mariadb_db the probe also compares
+GF_DATABASE_URL with the mounted secret, which the kubelet keeps up to date;
+the restarted container resolves GF_DATABASE_URL again. See
+doc/source/specs/2027.1/credentials_rotation.rst. */}}
+{{ dict "envAll" $envAll "component" "dashboard" "container" "grafana" "type" "liveness" "probeTemplate" (include "grafanaLivenessProbeTemplate" $envAll | fromYaml) | include "helm-toolkit.snippets.kubernetes_probe" | trim | indent 10 }}
           env:
             - name: GF_SECURITY_ADMIN_USER
               valueFrom:
@@ -185,6 +213,12 @@ spec:
               mountPath: /var/lib/grafana/data
             - name: unified-storage
               mountPath: {{ .Values.conf.grafana.unified_storage.index_path }}
+{{- if .Values.manifests.mariadb_db }}
+            {{- /* No subPath: such a mount is not updated with the secret. */}}
+            - name: grafana-db-conn
+              mountPath: /etc/grafana/db
+              readOnly: true
+{{- end }}
             {{- range $group, $dashboards := .Values.conf.dashboards }}
             {{- range $key, $value := $dashboards }}
             - name: grafana-dashboards-{{$group}}
@@ -226,6 +260,12 @@ spec:
           emptyDir: {}
         - name: unified-storage
           emptyDir: {}
+{{- if .Values.manifests.mariadb_db }}
+        - name: grafana-db-conn
+          secret:
+            secretName: grafana-db-conn
+            defaultMode: 0444
+{{- end }}
 {{- dict "enabled" $envAll.Values.tls.oslo_db "name" $envAll.Values.secrets.tls.client.grafana | include "helm-toolkit.snippets.tls_volume" | indent 8 }}
 {{ if $mounts_grafana.volumes }}{{ toYaml $mounts_grafana.volumes | indent 8 }}{{ end }}
 {{- end }}

@@ -65,6 +65,13 @@ metadata:
   name: {{ $passwordSecret.name }}
   labels:
 {{ tuple $envAll "keystone" "db-password" | include "helm-toolkit.snippets.kubernetes_metadata_labels" | indent 4 }}
+{{- if and (not $osh) .Values.mariadb_db.credentials_marker }}
+    {{- /* The upstream operator alters the account at once only for a
+    password secret with this label, and otherwise on its next periodic
+    reconciliation, long after it rewrote the snippet. See
+    doc/source/specs/2027.1/credentials_rotation.rst. */}}
+    k8s.mariadb.com/watch: ""
+{{- end }}
 type: Opaque
 data:
   {{ $passwordSecret.key }}: {{ $keystoneAuth.password | b64enc }}
@@ -167,8 +174,12 @@ spec:
     {{- /* The placeholders are rendered by the controller, not by Helm, so they
     are escaped here. TLS parameters go in the format string rather than
     spec.params because ssl_verify_cert takes no value and a string map would
-    emit a trailing equals sign. */}}
+    emit a trailing equals sign. The marker line, when there is one, is what
+    the API's init container waits for. */}}
     format: |
+{{- with include "helm-toolkit.snippets.mariadb_db_credentials_line" $envAll }}
+      {{ . }}
+{{- end }}
       [database]
       connection = {{ .Values.endpoints.oslo_db.scheme }}://{{ `{{ .Username }}` }}:{{ if $osh }}{{ `{{ .PasswordEncoded }}` }}{{ else }}{{ `{{ .Password }}` }}{{ end }}@{{ `{{ .Host }}` }}:{{ `{{ .Port }}` }}/{{ `{{ .Database }}` }}{{ if .Values.tls.oslo_db }}?charset=utf8&ssl_ca=/etc/mysql/certs/ca.crt&ssl_key=/etc/mysql/certs/tls.key&ssl_cert=/etc/mysql/certs/tls.crt&ssl_verify_cert{{ else }}?charset=utf8{{ end }}
   healthCheck:
