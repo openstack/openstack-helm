@@ -312,3 +312,18 @@
       vars:
         osh_script: verify-rabbitmq-topology.sh
         osh_script_args: "{{ osh_namespace | default('osh') }}"
+
+    # Only in the jobs that ask for it, with keystone's database provisioned
+    # from custom resources by the mariadb chart's db controller or by the
+    # upstream mariadb-operator. Last, because it changes keystone's password.
+    - name: Verify a keystone database password rotation
+      include_role:
+        name: deploy-charts
+        tasks_from: _script
+      vars:
+        osh_script: verify-db-password-rotation.sh
+        osh_script_args: "{{ osh_namespace | default('osh') }} {{ osh_helm_repo }}/keystone"
+        osh_script_env:
+          OS_CLOUD: openstack_helm
+          HELM_TIMEOUT: "{{ osh_helm_timeout }}s"
+      when: verify_db_password_rotation | default(false)

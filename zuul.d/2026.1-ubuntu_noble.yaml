@@ -512,6 +512,10 @@
       verify-ceph-resources.sh step checks that every resource is Ready, that
       every key secret exists, and that no storage-init job runs.
 
+      Password rotation: as its last step the job rotates keystone's database
+      password with helm upgrade and checks that keystone still works. Nothing
+      else in the job changes a password.
+
       The point of one job rather than one per resource kind is that a real
       deployment turns all of them on at once, and only a job that does the
       same can catch them interfering.
@@ -525,6 +529,7 @@
       - playbooks/deploy-compute-kit.yaml
     vars:
       osh_openstack_client_image_tag: "2026.1-ubuntu_noble"
+      verify_db_password_rotation: true
       osh_glance_backend: rbd
       osh_values_overrides:
         - "2026.1-ubuntu_noble.yaml"
@@ -578,6 +583,10 @@
       addressing is dropped. cert-manager is deployed because the RabbitMQ
       operators' webhooks take their certificates from it; mariadb-operator
       brings its own cert-controller.
+
+      Password rotation: as its last step the job rotates keystone's database
+      password with helm upgrade and checks that keystone still works, as the
+      crd job does.
     parent: openstack-helm-deploy
     nodeset: openstack-helm-5nodes-ubuntu_noble
     run:
@@ -587,6 +596,7 @@
       - playbooks/deploy-compute-kit.yaml
     vars:
       osh_openstack_client_image_tag: "2026.1-ubuntu_noble"
+      verify_db_password_rotation: true
       cert_manager_setup: true
       # Make deploy-compute-kit skip the mariadb and rabbitmq charts: the
       # database and the broker are already there, created by the two
