@@ -20,8 +20,9 @@ the keystone chart's identity controller, which replaces the ks-service,
 ks-user and ks-endpoints jobs and keeps the administrative credentials in the
 chart that owns keystone.
 
-Enable this instead of those three jobs. See
-values_overrides/swift/identity-entities.yaml.
+On by default, with those three jobs off. The components that waited on the
+jobs wait on these resources instead, through the custom_resources
+dependencies in values.yaml.
 
 Every name and credential is read from the values the chart already declares,
 so nothing is duplicated: endpoints.identity.auth.<userClass> carries the
@@ -138,7 +139,8 @@ spec:
     name: {{ $keystoneRef | quote }}
   name: {{ $auth.username | quote }}
   domain: {{ $auth.user_domain_name | quote }}
-  description: {{ printf "Service User for %s/%s/swift" $auth.region_name $auth.user_domain_name | quote }}
+  {{- /* No region: a user is global in Keystone and shared by every region. */}}
+  description: {{ printf "Service User for %s/swift" $auth.user_domain_name | quote }}
   {{- /* The project a token is scoped to, as the ks-user job's --project. */}}
   defaultProject:
     name: {{ $auth.project_name | quote }}
@@ -199,7 +201,8 @@ spec:
     name: {{ $keystoneRef | quote }}
   name: {{ $serviceName | quote }}
   type: {{ $serviceType | quote }}
-  description: {{ printf "%s: %s (%s) service" $region $serviceName $serviceType | quote }}
+  {{- /* No region: a service is global in Keystone and shared by every region. */}}
+  description: {{ printf "%s (%s) service" $serviceName $serviceType | quote }}
 {{- end }}
 
 {{- range $serviceType := $serviceTypes }}

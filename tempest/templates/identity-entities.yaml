@@ -19,8 +19,9 @@ This chart publishes no catalog entry. They are reconciled by the keystone
 chart's identity controller, which replaces the ks-user job and keeps the
 administrative credentials in the chart that owns keystone.
 
-Enable this instead of that job. See
-values_overrides/tempest/identity-entities.yaml.
+On by default, with that job off. The components that waited on the
+job wait on these resources instead, through the custom_resources
+dependencies in values.yaml.
 
 Every name and credential is read from the values the chart already declares,
 so nothing is duplicated: endpoints.identity.auth.<userClass> carries the
@@ -136,7 +137,8 @@ spec:
     name: {{ $keystoneRef | quote }}
   name: {{ $auth.username | quote }}
   domain: {{ $auth.user_domain_name | quote }}
-  description: {{ printf "Service User for %s/%s/tempest" $auth.region_name $auth.user_domain_name | quote }}
+  {{- /* No region: a user is global in Keystone and shared by every region. */}}
+  description: {{ printf "Service User for %s/tempest" $auth.user_domain_name | quote }}
   {{- /* The project a token is scoped to, as the ks-user job's --project. */}}
   defaultProject:
     name: {{ $auth.project_name | quote }}
