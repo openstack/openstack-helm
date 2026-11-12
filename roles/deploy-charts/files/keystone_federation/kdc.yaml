@@ -1,0 +1,117 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# A throwaway MIT Kerberos KDC for the keystone federation test. Realm
+# OSH.TEST, with the user principal "alice" and the service principal of the
+# keystone API; the keytab of the latter is left in /var/lib/krb5kdc for
+# idps.sh to copy into the keystone-krb5-keytab Secret. The database lives in
+# the container, so the keytab is only valid for this run of the pod.
+#
+# @NAMESPACE@, @KEYSTONE_FQDN@ and @ALICE_PASSWORD@ are replaced by idps.sh.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kdc
+  namespace: "@NAMESPACE@"
+data:
+  kdc.sh: |
+    #!/bin/bash
+    set -ex
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y --no-install-recommends krb5-kdc krb5-admin-server
+
+    cat > /etc/krb5.conf <<EOF
+    [libdefaults]
+        default_realm = OSH.TEST
+    [realms]
+        OSH.TEST = {
+            kdc = localhost
+        }
+    EOF
+    mkdir -p /etc/krb5kdc /var/lib/krb5kdc
+    cat > /etc/krb5kdc/kdc.conf <<EOF
+    [kdcdefaults]
+        kdc_ports = 88
+        kdc_tcp_ports = 88
+    [realms]
+        OSH.TEST = {
+            database_name = /var/lib/krb5kdc/principal
+            acl_file = /etc/krb5kdc/kadm5.acl
+            key_stash_file = /etc/krb5kdc/stash
+            supported_enctypes = aes256-cts-hmac-sha1-96:normal aes128-cts-hmac-sha1-96:normal
+        }
+    EOF
+    touch /etc/krb5kdc/kadm5.acl
+
+    kdb5_util create -s -r OSH.TEST -P "$(head -c 32 /dev/urandom | base64)"
+    kadmin.local -q "addprinc -pw @ALICE_PASSWORD@ alice"
+    kadmin.local -q "addprinc -randkey HTTP/@KEYSTONE_FQDN@"
+    kadmin.local -q "ktadd -k /var/lib/krb5kdc/http.keytab HTTP/@KEYSTONE_FQDN@"
+
+    exec krb5kdc -n
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kdc
+  namespace: "@NAMESPACE@"
+  labels:
+    application: kdc
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      application: kdc
+  template:
+    metadata:
+      labels:
+        application: kdc
+    spec:
+      containers:
+        - name: kdc
+          # Plain Ubuntu: kdc.sh installs the KDC with apt.
+          image: "@IMAGE@"
+          command:
+            - /opt/kdc/kdc.sh
+          securityContext:
+            runAsUser: 0
+          ports:
+            - name: kerberos
+              containerPort: 88
+          readinessProbe:
+            tcpSocket:
+              port: 88
+            periodSeconds: 5
+          volumeMounts:
+            - name: kdc-bin
+              mountPath: /opt/kdc
+      volumes:
+        - name: kdc-bin
+          configMap:
+            name: kdc
+            defaultMode: 0555
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kdc
+  namespace: "@NAMESPACE@"
+spec:
+  selector:
+    application: kdc
+  ports:
+    - name: kerberos
+      port: 88
+      protocol: TCP
+...

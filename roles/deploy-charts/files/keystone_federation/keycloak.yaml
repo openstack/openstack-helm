@@ -1,0 +1,127 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# A throwaway Keycloak (dev mode, in-memory database) as the SAML2 identity
+# provider of the keystone federation test. The realm "osh" has the user
+# "alice" and one SAML client: the mod_auth_mellon service provider in the
+# keystone-api Apache sidecar (values_overrides/keystone/federation.yaml).
+#
+# Keycloak puts the NameID in the "username" format, so mellon passes the
+# user name as MELLON_NAME_ID. The client does not need to sign its
+# requests, so Keycloak needs no copy of the SP certificate.
+#
+# @NAMESPACE@, @KEYSTONE_FQDN@, @KEYCLOAK_URL@ and @ALICE_PASSWORD@ are
+# replaced by idps.sh.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-realm
+  namespace: "@NAMESPACE@"
+data:
+  osh-realm.json: |
+    {
+      "realm": "osh",
+      "enabled": true,
+      "users": [
+        {
+          "username": "alice",
+          "enabled": true,
+          "email": "alice@osh.test",
+          "emailVerified": true,
+          "firstName": "Alice",
+          "lastName": "Test",
+          "credentials": [
+            {"type": "password", "value": "@ALICE_PASSWORD@", "temporary": false}
+          ]
+        }
+      ],
+      "clients": [
+        {
+          "clientId": "https://@KEYSTONE_FQDN@/v3/mellon/metadata",
+          "protocol": "saml",
+          "enabled": true,
+          "redirectUris": ["https://@KEYSTONE_FQDN@:5000/*"],
+          "attributes": {
+            "saml.client.signature": "false",
+            "saml.server.signature": "true",
+            "saml.assertion.signature": "true",
+            "saml.authnstatement": "true",
+            "saml.force.post.binding": "true",
+            "saml_force_name_id_format": "true",
+            "saml_name_id_format": "username",
+            "saml_assertion_consumer_url_post": "https://@KEYSTONE_FQDN@:5000/v3/mellon/postResponse"
+          }
+        }
+      ]
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  namespace: "@NAMESPACE@"
+  labels:
+    application: keycloak
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      application: keycloak
+  template:
+    metadata:
+      labels:
+        application: keycloak
+    spec:
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.8.2
+          args:
+            - start-dev
+            - --import-realm
+            - --http-port=8080
+            # The URL in the metadata and in the redirects, whatever host the
+            # request came to.
+            - --hostname=@KEYCLOAK_URL@
+          resources:
+            limits:
+              memory: 1Gi
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /realms/osh/protocol/saml/descriptor
+              port: 8080
+            periodSeconds: 5
+            failureThreshold: 60
+          volumeMounts:
+            - name: realm
+              mountPath: /opt/keycloak/data/import
+              readOnly: true
+      volumes:
+        - name: realm
+          configMap:
+            name: keycloak-realm
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  namespace: "@NAMESPACE@"
+spec:
+  selector:
+    application: keycloak
+  ports:
+    - name: http
+      port: 8080
+...

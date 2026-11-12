@@ -190,6 +190,38 @@
       - ^playbooks/deploy-horizon\.yaml
 
 - job:
+    name: openstack-helm-keystone-federation-2026-1-ubuntu_noble
+    description: |
+      Deploy keystone with an Apache sidecar (federation.yaml) that
+      terminates TLS, runs mod_auth_gssapi and mod_auth_mellon, and passes
+      the requests to uWSGI over the uwsgi protocol, and log in through both
+      modules: with a Kerberos ticket from a KDC in the cluster, and with
+      SAML2 against a Keycloak in the cluster. This checks that the uwsgi
+      protocol carries what the auth modules set (REMOTE_USER, MELLON_*) to
+      keystone.
+    parent: openstack-helm-deploy
+    nodeset: openstack-helm-3nodes-ubuntu_noble
+    run:
+      - playbooks/deploy-env.yaml
+      - playbooks/deploy-keystone-federation.yaml
+    vars:
+      # The sidecar terminates TLS with a ca-issuer certificate, and the
+      # Envoy Gateway serves the public endpoint over HTTPS.
+      cert_manager_setup: true
+      osh_openstack_client_image_tag: "2026.1-ubuntu_noble"
+      osh_openstack_client_tls: true
+      osh_values_overrides:
+        - "2026.1-ubuntu_noble.yaml"
+      osh_values_overrides_keystone:
+        - "federation.yaml"
+    files:
+      - ^keystone/.*
+      - ^values_overrides/keystone/.*
+      - ^playbooks/deploy-keystone-federation\.yaml
+      - ^roles/deploy-charts/tasks/keystone(_federation_[^/]+)?\.yaml$
+      - ^roles/deploy-charts/files/keystone_federation/.*
+
+- job:
     name: openstack-helm-manila-2026-1-ubuntu_noble
     parent: openstack-helm-deploy
     nodeset: openstack-helm-5nodes-ubuntu_noble
