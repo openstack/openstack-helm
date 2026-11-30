@@ -15,6 +15,11 @@ export LC_ALL=C
 # script, see check_mon_key.
 DESIRED_MON_KEY_TYPE="{{ .Values.conf.keyring.bootstrap.key_type | default "" }}"
 
+# How long an existing mon retries fetching the monmap from the live quorum
+# before it falls back to the monmap it just created. Value of
+# `conf.monmap_refresh_timeout` in values.yaml, 0 means a single attempt.
+MONMAP_REFRESH_TIMEOUT={{ .Values.conf.monmap_refresh_timeout | default 0 | int }}
+
 {{ include "helm-toolkit.snippets.ceph_key_rotation" . }}
 
 {{- $monSecret := .Values.secrets.keyrings.mon }}
@@ -117,6 +122,47 @@ function get_mon_config {
 }
 
 get_mon_config
+
+# Fetch the monmap from the live quorum into ${MONMAP}, retrying for up to
+# MONMAP_REFRESH_TIMEOUT seconds. A mon restarting forces the other mons into
+# an election of about 5 seconds, during which `ceph mon getmap` blocks, so a
+# single 5 second attempt can time out for no other reason.
+function refresh_monmap {
+  local live="${MONMAP}.live"
+  local deadline=$(( $(date +%s) + MONMAP_REFRESH_TIMEOUT ))
+
+  while true; do
+    if timeout 5 ceph --cluster "${CLUSTER}" mon getmap -o "${live}"; then
+      mv -f "${live}" "${MONMAP}"
+      return 0
+    fi
+    rm -f "${live}"
+    if [[ $(date +%s) -ge ${deadline} ]]; then
+      return 1
+    fi
+    sleep 1
+  done
+}
+
+# No quorum could be reached, so ${MONMAP} is the one just built by
+# `monmaptool --create`. Its min_mon_release is that of the local Ceph release
+# (Tentacle) or the monmaptool default (Quincy on Squid), unrelated to the
+# cluster. Injected with a higher epoch it replaces the quorum's monmap: a
+# Tentacle value makes the older mons shut down, a lower one stops a later
+# Tentacle mon from starting. Carry over the release from the monmap in the
+# mon's own store instead.
+function keep_local_min_mon_release {
+  local local_map="${MONMAP}.local" release=""
+
+  if ceph-mon --setuser ceph --setgroup ceph --cluster "${CLUSTER}" -i ${MON_NAME} --mon-data "${MON_DATA_DIR}" --extract-monmap "${local_map}" \
+    && release=$(monmaptool --print "${local_map}" | awk '$1 == "min_mon_release" { gsub(/[()]/, "", $3); print $3 }') \
+    && [[ -n "${release}" && "${release}" != "unknown" ]]; then
+    monmaptool --set-min-mon-release "${release}" ${MONMAP} || echo "WARNING- unable to set min_mon_release ${release} on the new monmap"
+  else
+    echo "WARNING- unable to read min_mon_release from the local mon store, keeping the one of the new monmap"
+  fi
+  rm -f "${local_map}"
+}
 
 # Ensure the mon key in the local mon store matches the mon keyring Secret.
 #
@@ -223,7 +269,9 @@ else
   # cluster has no quorum or no mons are up and running yet) reuse the monmap
   # left over from `get_mon_config` above, which was created with the ciphers
   # configured in `conf.auth_ciphers`. Best effort only, never blocks startup.
-  timeout 5 ceph --cluster "${CLUSTER}" mon getmap -o ${MONMAP} || true
+  if ! refresh_monmap; then
+    keep_local_min_mon_release
+  fi
   ceph-mon --setuser ceph --setgroup ceph --cluster "${CLUSTER}" -i ${MON_NAME} --inject-monmap ${MONMAP} --keyring ${MON_KEYRING} --mon-data "${MON_DATA_DIR}"
   timeout 7 ceph --cluster "${CLUSTER}" mon add "${MON_NAME}" "${MON_IP}:${MON_PORT_V2}" || true
 fi
