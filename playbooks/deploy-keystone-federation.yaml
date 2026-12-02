@@ -1,0 +1,64 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Deploy keystone with the Apache sidecar and its auth modules
+# (values_overrides/keystone/federation.yaml) and log in to it with Kerberos
+# and SAML2. The identity providers, a KDC and Keycloak, are started before
+# keystone, because the sidecar mounts their keytab and metadata.
+---
+- hosts: primary
+  tasks:
+    - name: Prepare Kubernetes
+      include_role:
+        name: deploy-charts
+        tasks_from: prepare-k8s
+
+    - name: Prepare charts
+      include_role:
+        name: deploy-charts
+        tasks_from: prepare-charts
+
+    - name: Setup OpenStack client
+      include_role:
+        name: deploy-charts
+        tasks_from: setup-client
+
+    - name: Deploy MariaDB
+      include_role:
+        name: deploy-charts
+        tasks_from: mariadb
+
+    - name: Deploy Memcached
+      include_role:
+        name: deploy-charts
+        tasks_from: memcached
+
+    - name: Deploy RabbitMQ
+      include_role:
+        name: deploy-charts
+        tasks_from: rabbitmq
+
+    - name: Start the identity providers
+      include_role:
+        name: deploy-charts
+        tasks_from: keystone_federation_idps
+
+    - name: Deploy Keystone
+      include_role:
+        name: deploy-charts
+        tasks_from: keystone
+
+    - name: Log in through the Apache auth modules
+      include_role:
+        name: deploy-charts
+        tasks_from: keystone_federation_test
+...

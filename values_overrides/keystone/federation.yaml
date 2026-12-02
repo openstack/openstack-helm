@@ -1,0 +1,315 @@
+# Federated authentication through Apache auth modules: Kerberos
+# (mod_auth_gssapi) and SAML2 (mod_auth_mellon), with TLS everywhere.
+#
+# An Apache sidecar in the keystone-api pod does all of the HTTP side: it
+# terminates TLS on 8443, runs the auth modules, and passes the requests to
+# uWSGI with mod_proxy_uwsgi. The uwsgi protocol carries the full WSGI environ
+# (REMOTE_USER, AUTH_TYPE and the MELLON_* variables) to keystone, which an
+# HTTP reverse proxy cannot do. The Service keeps port 5000 but routes to 8443
+# (targetPort); the probes still use the uWSGI HTTP socket on 5000.
+#
+# The public endpoint is exposed like in tls-gateway-and-sidecar.yaml: TLS at
+# the Envoy Gateway, re-encrypted to the sidecar via a BackendTLSPolicy.
+# Requires cert_manager_setup=true (ca-issuer ClusterIssuer) and
+# osh_openstack_client_tls=true. Use this file instead of
+# tls-gateway-and-sidecar.yaml, not on top of it.
+#
+# The openstack-helm-keystone-federation job uses this file. The job creates
+# the objects this file only refers to:
+#
+# * Secret keystone-krb5-keytab with the key "keytab": the keytab of the
+#   HTTP/keystone-api.<namespace>.svc.<cluster domain> service principal.
+# * ConfigMap keystone-mellon-idp with the key "idp-metadata.xml": the SAML2
+#   metadata of the identity provider.
+#
+# The sidecar runs quay.io/airshipit/apache-httpd from openstack-helm-images:
+# apache2 with mod_ssl, mod_proxy_uwsgi, mod_auth_gssapi, mod_auth_mellon and
+# mod_auth_openidc, and no site. It runs as www-data with a read-only root
+# filesystem; everything Apache writes goes to the /tmp emptyDir.
+#
+# The keystone side is the usual federation setup: identity providers
+# "kerberos" (protocol "mapped", user from REMOTE_USER) and "keycloak"
+# (protocol "saml2", user from MELLON_NAME_ID), with mappings, created through
+# the API. Only the Apache side and the keystone options belong in the chart
+# values.
+---
+# Route the API Service to the in-pod Apache sidecar (port 8443).
+network:
+  api:
+    target_port: 8443
+tls:
+  # Toggles cert issuance and the https scheme. The "service" scope stays
+  # http for the uWSGI backend and the probes.
+  identity: true
+
+conf:
+  keystone:
+    auth:
+      methods: password,token,application_credential,mapped,saml2
+    saml2:
+      # mod_auth_mellon puts the entity ID of the identity provider here
+      # (MellonIdP). keystone compares it with the remote_ids of the identity
+      # provider.
+      remote_id_attribute: MELLON_IDP
+  keystone_api_uwsgi:
+    uwsgi:
+      # The socket Apache passes the requests to. It must listen on 127.0.0.1
+      # only: a client of the uwsgi protocol sets REMOTE_USER and the MELLON_*
+      # variables itself, so whoever can reach this socket can log in as
+      # anyone.
+      uwsgi-socket: 127.0.0.1:5001
+
+endpoints:
+  identity:
+    auth:
+      admin:
+        cacert: /etc/ssl/certs/openstack-helm.crt
+      test:
+        cacert: /etc/ssl/certs/openstack-helm.crt
+    scheme:
+      public: https
+      default: https
+      internal: https
+    port:
+      api:
+        public: 443
+    host_fqdn_override:
+      public:
+        host: keystone.openstack-helm.org
+
+pod:
+  extraContainers:
+    keystone_api:
+      - name: apache
+        image: quay.io/airshipit/apache-httpd:latest-ubuntu_noble
+        imagePullPolicy: "{{ .Values.images.pull_policy }}"
+        command:
+          - apache2
+          - -f
+          - /etc/apache2/keystone/httpd.conf
+          - -DFOREGROUND
+        env:
+          # The replay cache of mod_auth_gssapi; the default /var/tmp is on
+          # the read-only root filesystem.
+          - name: KRB5RCACHEDIR
+            value: /tmp
+        # www-data
+        securityContext:
+          runAsUser: 33
+          runAsGroup: 33
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+        ports:
+          - name: https
+            containerPort: 8443
+        # Keep the pod out of the Service until Apache listens.
+        readinessProbe:
+          tcpSocket:
+            port: 8443
+          periodSeconds: 5
+        volumeMounts:
+          - name: apache-certs
+            mountPath: /etc/apache2/keystone-certs
+            readOnly: true
+          - name: apache-conf
+            mountPath: /etc/apache2/keystone
+            readOnly: true
+          - name: apache-tmp
+            mountPath: /tmp
+          - name: apache-krb5-keytab
+            mountPath: /etc/apache2/keystone-krb5
+            readOnly: true
+          - name: apache-mellon-sp
+            mountPath: /etc/apache2/keystone-mellon-sp
+            readOnly: true
+          - name: apache-mellon-idp
+            mountPath: /etc/apache2/keystone-mellon-idp
+            readOnly: true
+  extraVolumes:
+    keystone_api:
+      - name: apache-certs
+        secret:
+          secretName: keystone-tls-api
+      - name: apache-conf
+        configMap:
+          name: keystone-apache
+      - name: apache-tmp
+        emptyDir: {}
+      # Apache runs as www-data and reads the keytab and the SP private key,
+      # hence the mode.
+      - name: apache-krb5-keytab
+        secret:
+          secretName: keystone-krb5-keytab
+          defaultMode: 0444
+      - name: apache-mellon-sp
+        secret:
+          secretName: keystone-mellon-sp
+          defaultMode: 0444
+      - name: apache-mellon-idp
+        configMap:
+          name: keystone-mellon-idp
+
+extraObjects:
+  # Server certificate of the Apache sidecar (issued by the ca-issuer). The
+  # SANs must include the in-cluster Service FQDN so the gateway's
+  # BackendTLSPolicy hostname validation succeeds.
+  cert_keystone_tls_api:
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: keystone-tls-api
+      namespace: "{{ .Release.Namespace }}"
+    spec:
+      secretName: keystone-tls-api
+      issuerRef:
+        name: ca-issuer
+        kind: ClusterIssuer
+      usages:
+        - server auth
+      dnsNames:
+        - keystone-api
+        - "keystone-api.{{ .Release.Namespace }}"
+        - "keystone-api.{{ .Release.Namespace }}.svc.{{ .Values.endpoints.cluster_domain_suffix }}"
+  # Key and certificate mod_auth_mellon signs its SAML2 requests with and
+  # publishes in the SP metadata.
+  cert_keystone_mellon_sp:
+    apiVersion: cert-manager.io/v1
+    kind: Certificate
+    metadata:
+      name: keystone-mellon-sp
+      namespace: "{{ .Release.Namespace }}"
+    spec:
+      secretName: keystone-mellon-sp
+      commonName: "keystone-api.{{ .Release.Namespace }}.svc.{{ .Values.endpoints.cluster_domain_suffix }}"
+      issuerRef:
+        name: ca-issuer
+        kind: ClusterIssuer
+      usages:
+        - digital signature
+  # Public exposure via the Gateway API.
+  keystone_route:
+    apiVersion: gateway.networking.k8s.io/v1
+    kind: HTTPRoute
+    metadata:
+      name: keystone-route
+      namespace: "{{ .Release.Namespace }}"
+    spec:
+      parentRefs:
+        - name: gateway-default
+          namespace: envoy-gateway-system
+      hostnames:
+        - "{{ .Values.endpoints.identity.host_fqdn_override.public.host }}"
+      rules:
+        - matches:
+            - path:
+                type: PathPrefix
+                value: /
+          backendRefs:
+            - name: keystone-api
+              port: 5000
+  # Make the Envoy Gateway originate TLS to the Apache sidecar, validating the
+  # ca-issuer cert from the api cert Secret's ca.crt.
+  keystone_api_backend_tls:
+    apiVersion: gateway.networking.k8s.io/v1
+    kind: BackendTLSPolicy
+    metadata:
+      name: keystone-api-backend-tls
+      namespace: "{{ .Release.Namespace }}"
+    spec:
+      targetRefs:
+        - group: ""
+          kind: Service
+          name: keystone-api
+          sectionName: ks-pub
+      validation:
+        caCertificateRefs:
+          - group: ""
+            kind: Secret
+            name: keystone-tls-api
+        hostname: "keystone-api.{{ .Release.Namespace }}.svc.{{ .Values.endpoints.cluster_domain_suffix }}"
+  # Apache configuration. A complete httpd.conf rather than the Debian
+  # apache2.conf, so that the pid file, the locks and the caches stay on the
+  # /tmp emptyDir.
+  cm_keystone_apache:
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: keystone-apache
+      namespace: "{{ .Release.Namespace }}"
+    data:
+      httpd.conf: |
+        ServerRoot /etc/apache2
+        ServerName keystone-api.{{ .Release.Namespace }}.svc.{{ .Values.endpoints.cluster_domain_suffix }}
+        PidFile /tmp/apache2.pid
+        DefaultRuntimeDir /tmp
+        Mutex file:/tmp default
+
+        LoadModule mpm_event_module /usr/lib/apache2/modules/mod_mpm_event.so
+        LoadModule authn_core_module /usr/lib/apache2/modules/mod_authn_core.so
+        LoadModule authz_core_module /usr/lib/apache2/modules/mod_authz_core.so
+        LoadModule authz_user_module /usr/lib/apache2/modules/mod_authz_user.so
+        LoadModule socache_shmcb_module /usr/lib/apache2/modules/mod_socache_shmcb.so
+        LoadModule ssl_module /usr/lib/apache2/modules/mod_ssl.so
+        LoadModule proxy_module /usr/lib/apache2/modules/mod_proxy.so
+        LoadModule proxy_uwsgi_module /usr/lib/apache2/modules/mod_proxy_uwsgi.so
+        LoadModule auth_gssapi_module /usr/lib/apache2/modules/mod_auth_gssapi.so
+        LoadModule auth_mellon_module /usr/lib/apache2/modules/mod_auth_mellon.so
+
+        ServerTokens Prod
+        ServerSignature Off
+        TraceEnable Off
+
+        ErrorLogFormat "%{cu}t %M"
+        ErrorLog /dev/stderr
+        LogFormat "%a %l %u %t \"%r\" %>s %b \"%{Referer}i\" \"%{User-Agent}i\"" combined
+        CustomLog /dev/stdout combined
+
+        SSLSessionCache shmcb:/tmp/ssl_scache(512000)
+
+        Listen 8443
+        <VirtualHost *:8443>
+            SSLEngine on
+            SSLCertificateFile /etc/apache2/keystone-certs/tls.crt
+            SSLCertificateKeyFile /etc/apache2/keystone-certs/tls.key
+            SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1
+
+            # Kerberos: SPNEGO on the federated auth URL of the "kerberos"
+            # identity provider. mod_auth_gssapi sets REMOTE_USER to the
+            # client principal (alice@REALM).
+            <Location /v3/OS-FEDERATION/identity_providers/kerberos/protocols/mapped/auth>
+                AuthType GSSAPI
+                AuthName "Kerberos"
+                GssapiCredStore keytab:/etc/apache2/keystone-krb5/keytab
+                GssapiAllowedMech krb5
+                GssapiBasicAuth Off
+                GssapiSSLonly On
+                Require valid-user
+            </Location>
+
+            # SAML2: mod_auth_mellon serves its own endpoints (metadata,
+            # postResponse, logout) under MellonEndpointPath. Apache must not
+            # pass them to keystone, so this exclusion comes before the
+            # catch-all ProxyPass below.
+            ProxyPass /v3/mellon !
+            <Location /v3>
+                MellonEnable info
+                MellonSPentityId "https://keystone-api.{{ .Release.Namespace }}.svc.{{ .Values.endpoints.cluster_domain_suffix }}/v3/mellon/metadata"
+                MellonSPPrivateKeyFile /etc/apache2/keystone-mellon-sp/tls.key
+                MellonSPCertFile /etc/apache2/keystone-mellon-sp/tls.crt
+                MellonIdPMetadataFile /etc/apache2/keystone-mellon-idp/idp-metadata.xml
+                MellonEndpointPath /v3/mellon
+                MellonIdP IDP
+                MellonSecureCookie On
+            </Location>
+            <Location /v3/OS-FEDERATION/identity_providers/keycloak/protocols/saml2/auth>
+                AuthType Mellon
+                MellonEnable auth
+                Require valid-user
+            </Location>
+
+            # mod_proxy_uwsgi passes HTTPS=on, so keystone builds https links
+            # without any X-Forwarded-Proto header.
+            ProxyPass / uwsgi://127.0.0.1:5001/
+        </VirtualHost>
+...
