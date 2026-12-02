@@ -18,12 +18,11 @@ reconciled by the mariadb chart's db controller, which creates the database,
 the account and its grants, and writes the connection string into the secret
 named below as an oslo.config snippet.
 
-Enable this instead of the db-init job. None of the blazar workloads supports
-pod.etcSources, so the snippet cannot be projected into the service config yet.
-The service config therefore keeps the connection string generated from
-endpoints.oslo_db, which names the same account, password and database these
-resources provision, and the first consumer of the database waits for the
-Connection to report Ready.
+Enable this instead of the db-init job. The chart then projects the snippet
+into the config directory of every workload that reads the database, and does
+not generate the connection in conf.blazar.database, so the snippet is the
+only source. The first consumer of the database waits for the Connection to
+report Ready.
 */}}
 {{- if .Values.manifests.mariadb_db }}
 {{- $envAll := . }}
@@ -57,9 +56,7 @@ One account for the blazar database. Its password is read from a secret. By
 default the chart renders that secret from endpoints.oslo_db.auth.blazar,
 which puts the password in the Helm values. Set
 mariadb_db.password_secret.create to false to reference a secret that already
-exists, such as one synced from an external secret store. The service config
-is still rendered from endpoints.oslo_db.auth.blazar, so that secret must hold
-the same password.
+exists, such as one synced from an external secret store.
 */}}
 {{- if $passwordSecret.create }}
 ---

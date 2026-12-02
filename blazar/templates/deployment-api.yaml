@@ -27,6 +27,10 @@ tcpSocket:
 
 {{- $mounts_blazar_api := .Values.pod.mounts.blazar_api.blazar_api }}
 {{- $mounts_blazar_api_init := .Values.pod.mounts.blazar_api.init_container }}
+{{- $etcSources := prepend .Values.pod.etcSources.blazar_api (dict "secret" (dict "name" "blazar-ks-etc")) }}
+{{- if .Values.manifests.mariadb_db }}
+{{- $etcSources = append $etcSources (dict "secret" (dict "name" "blazar-db-conn")) }}
+{{- end }}
 
 {{- $serviceAccountName := "blazar-api" }}
 {{ tuple $envAll "api" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
@@ -142,8 +146,7 @@ spec:
         - name: blazar-etc-snippets
           projected:
             sources:
-              - secret:
-                  name: blazar-ks-etc
+{{ toYaml $etcSources | indent 14 }}
 {{- dict "enabled" (or .Values.tls.oslo_db .Values.tls.oslo_messaging) "name" "client-certs" "secretName" .Values.secrets.tls.client.blazar | include "helm-toolkit.snippets.tls_volume" | indent 8 }}
 {{- dict "enabled" (or .Values.manifests.certificates .Values.tls.identity) "name" .Values.secrets.tls.reservation.api.internal | include "helm-toolkit.snippets.tls_volume" | indent 8 }}
 {{ if $mounts_blazar_api.volumes }}{{ toYaml $mounts_blazar_api.volumes | indent 8 }}{{ end }}
