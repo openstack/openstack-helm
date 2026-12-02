@@ -846,7 +846,15 @@ def apply_connection_secret(obj, spec, data):
     ):
         LOG.debug(f"Connection secret {name} is up to date")
         return name
-    secret.patch({"metadata": body["metadata"], "data": encoded})
+    # A merge patch keeps the keys it does not name, so the keys this
+    # Connection no longer renders, such as the old key of a changed
+    # secretTemplate.key, are removed explicitly. Otherwise they would stay
+    # for good, and every full resync would write the secret again.
+    patch_data = dict(encoded)
+    for key in secret.obj.get("data") or {}:
+        if key not in encoded:
+            patch_data[key] = None
+    secret.patch({"metadata": body["metadata"], "data": patch_data})
     LOG.info(f"Updated connection secret {name}")
     return name
 
