@@ -60,13 +60,7 @@ images:
     cinder_backup: quay.io/airshipit/cinder:2026.2-ubuntu_resolute
     cinder_backup_storage_init: quay.io/airshipit/ceph-config-helper:latest-ubuntu_noble
     dep_check: quay.io/airshipit/kubernetes-entrypoint:latest-ubuntu_noble
-    image_repo_sync: docker.io/docker:17.07.0
   pull_policy: "IfNotPresent"
-  local_registry:
-    active: false
-    exclude:
-      - dep_check
-      - image_repo_sync
 
 jobs:
   volume_usage_audit:
@@ -404,12 +398,6 @@ pod:
         limits:
           memory: "1024Mi"
       tests:
-        requests:
-          memory: "128Mi"
-          cpu: "100m"
-        limits:
-          memory: "1024Mi"
-      image_repo_sync:
         requests:
           memory: "128Mi"
           cpu: "100m"
@@ -897,14 +885,6 @@ backup:
       size: 10Gi
 
 dependencies:
-  dynamic:
-    common:
-      local_image_registry:
-        jobs:
-          - cinder-image-repo-sync
-        services:
-          - endpoint: node
-            service: local_image_registry
   static:
     api:
       jobs:
@@ -1034,10 +1014,6 @@ dependencies:
           service: identity
         - endpoint: internal
           service: volumev3
-    image_repo_sync:
-      services:
-        - endpoint: internal
-          service: local_image_registry
     create_internal_tenant:
       services:
         - endpoint: internal
@@ -1088,18 +1064,6 @@ identity:
 # services.
 endpoints:
   cluster_domain_suffix: cluster.local
-  local_image_registry:
-    name: docker-registry
-    namespace: docker-registry
-    hosts:
-      default: localhost
-      internal: docker-registry
-      node: localhost
-    host_fqdn_override:
-      default: null
-    port:
-      registry:
-        node: 5000
   oci_image_registry:
     name: oci-image-registry
     namespace: oci-image-registry
@@ -1400,7 +1364,6 @@ manifests:
   ## reconciled by the mariadb chart's db controller, instead of running the
   ## db-init job. Mutually exclusive with job_db_init.
   mariadb_db: true
-  job_image_repo_sync: true
   job_rabbit_init: false
   job_db_sync: true
   job_db_drop: false

@@ -25,13 +25,7 @@ images:
     ks_service: quay.io/airshipit/openstack-client:2026.2-ubuntu_resolute
     ks_user: quay.io/airshipit/openstack-client:2026.2-ubuntu_resolute
     rabbit_init: docker.io/rabbitmq:4.3.7-management
-    image_repo_sync: docker.io/docker:17.07.0
   pull_policy: "IfNotPresent"
-  local_registry:
-    active: false
-    exclude:
-      - dep_check
-      - image_repo_sync
 
 labels:
   cloudkitty:
@@ -54,18 +48,6 @@ identity:
 
 endpoints:
   cluster_domain_suffix: cluster.local
-  local_image_registry:
-    name: docker-registry
-    namespace: docker-registry
-    hosts:
-      default: localhost
-      internal: docker-registry
-      node: localhost
-    host_fqdn_override:
-      default: null
-    port:
-      registry:
-        node: 5000
   oci_image_registry:
     name: oci-image-registry
     namespace: oci-image-registry
@@ -245,14 +227,6 @@ bootstrap:
     openstack token issue
 
 dependencies:
-  dynamic:
-    common:
-      local_image_registry:
-        jobs:
-          - cloudkitty-image-repo-sync
-        services:
-          - endpoint: node
-            service: local_image_registry
 
   static:
     cloudkitty_api:
@@ -309,10 +283,6 @@ dependencies:
       services:
         - service: oslo_messaging
           endpoint: internal
-    image_repo_sync:
-      services:
-        - endpoint: internal
-          service: local_image_registry
 
 pod:
   security_context:
@@ -501,12 +471,6 @@ pod:
         limits:
           memory: "1024Mi"
       ks_user:
-        requests:
-          memory: "128Mi"
-          cpu: "100m"
-        limits:
-          memory: "1024Mi"
-      image_repo_sync:
         requests:
           memory: "128Mi"
           cpu: "100m"

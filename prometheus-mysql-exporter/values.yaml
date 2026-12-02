@@ -24,13 +24,7 @@ images:
     prometheus_mysql_exporter: docker.io/prom/mysqld-exporter:v0.12.1
     prometheus_mysql_exporter_helm_tests: quay.io/airshipit/openstack-client:2026.2-ubuntu_resolute
     dep_check: quay.io/airshipit/kubernetes-entrypoint:latest-ubuntu_noble
-    image_repo_sync: quay.io/airshipit/docker:27.5.0
   pull_policy: "IfNotPresent"
-  local_registry:
-    active: false
-    exclude:
-      - dep_check
-      - image_repo_sync
 
 labels:
   prometheus_mysql_exporter:
@@ -93,22 +87,8 @@ pod:
         requests:
           memory: "128Mi"
           cpu: "100m"
-      image_repo_sync:
-        requests:
-          memory: "128Mi"
-          cpu: "100m"
-        limits:
-          memory: "1024Mi"
 
 dependencies:
-  dynamic:
-    common:
-      local_image_registry:
-        jobs:
-          - mysql-exporter-image-repo-sync
-        services:
-          - endpoint: node
-            service: local_image_registry
   static:
     prometheus_create_mysql_user:
       services:
@@ -126,10 +106,6 @@ dependencies:
           service: prometheus_mysql_exporter
         - endpoint: internal
           service: monitoring
-    image_repo_sync:
-      services:
-        - endpoint: internal
-          service: local_image_registry
 
 jobs:
   exporter_create_sql_user:
@@ -158,18 +134,6 @@ secrets:
 # required by this chart
 endpoints:
   cluster_domain_suffix: cluster.local
-  local_image_registry:
-    name: docker-registry
-    namespace: docker-registry
-    hosts:
-      default: localhost
-      internal: docker-registry
-      node: localhost
-    host_fqdn_override:
-      default: null
-    port:
-      registry:
-        node: 5000
   oci_image_registry:
     name: oci-image-registry
     namespace: oci-image-registry
@@ -307,7 +271,6 @@ network_policy:
 
 manifests:
   certificates: false
-  job_image_repo_sync: true
   monitoring:
     prometheus:
       configmap_bin: false

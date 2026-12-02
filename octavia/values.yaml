@@ -49,7 +49,6 @@ images:
     ks_service: quay.io/airshipit/openstack-client:2026.2-ubuntu_resolute
     ks_endpoints: quay.io/airshipit/openstack-client:2026.2-ubuntu_resolute
     dep_check: quay.io/airshipit/kubernetes-entrypoint:latest-ubuntu_noble
-    image_repo_sync: docker.io/docker:17.07.0
     octavia_api: quay.io/airshipit/octavia:2026.2-ubuntu_resolute
     octavia_driver_agent: quay.io/airshipit/octavia:2026.2-ubuntu_resolute
     octavia_worker: quay.io/airshipit/octavia:2026.2-ubuntu_resolute
@@ -59,11 +58,6 @@ images:
     octavia_health_manager_init: quay.io/airshipit/openstack-client:2026.2-ubuntu_resolute
     openvswitch_vswitchd: quay.io/airshipit/openvswitch:latest-ubuntu_jammy
   pull_policy: "IfNotPresent"
-  local_registry:
-    active: false
-    exclude:
-      - dep_check
-      - image_repo_sync
 
 bootstrap:
   enabled: true
@@ -90,14 +84,6 @@ network:
     interface_mtu: null
 
 dependencies:
-  dynamic:
-    common:
-      local_image_registry:
-        jobs:
-          - heat-image-repo-sync
-        services:
-          - endpoint: node
-            service: local_image_registry
   static:
     api:
       jobs:
@@ -213,10 +199,6 @@ dependencies:
       services:
       - endpoint: internal
         service: oslo_messaging
-    image_repo_sync:
-      services:
-        - endpoint: internal
-          service: local_image_registry
 
 conf:
   octavia:
@@ -424,18 +406,6 @@ identity:
 
 endpoints:
   cluster_domain_suffix: cluster.local
-  local_image_registry:
-    name: docker-registry
-    namespace: docker-registry
-    hosts:
-      default: localhost
-      internal: docker-registry
-      node: localhost
-    host_fqdn_override:
-      default: null
-    port:
-      registry:
-        node: 5000
   oci_image_registry:
     name: oci-image-registry
     namespace: oci-image-registry
@@ -902,12 +872,6 @@ pod:
           cpu: "100m"
         limits:
           memory: "1024Mi"
-      image_repo_sync:
-        requests:
-          memory: "128Mi"
-          cpu: "100m"
-        limits:
-          memory: "1024Mi"
 
 network_policy:
   octavia:
@@ -973,7 +937,6 @@ manifests:
   mariadb_db: true
   job_db_sync: true
   job_db_drop: false
-  job_image_repo_sync: true
   job_rabbit_init: false
   # -- Declare this chart's messaging vhost, account and permissions
   ## as RabbitMQ custom resources reconciled by the rabbitmq chart's

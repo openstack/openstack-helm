@@ -23,12 +23,6 @@ images:
     ceph_bootstrap: 'quay.io/airshipit/ceph-daemon:ubuntu_noble_20.2.4-1-20260902'
     ceph_config_helper: 'quay.io/airshipit/ceph-config-helper:ubuntu_noble_20.2.4-1-20260902'
     dep_check: quay.io/airshipit/kubernetes-entrypoint:latest-ubuntu_noble
-    image_repo_sync: 'quay.io/airshipit/docker:27.5.0'
-  local_registry:
-    active: false
-    exclude:
-      - dep_check
-      - image_repo_sync
 
 labels:
   job:
@@ -128,13 +122,7 @@ pod:
         cpu: "250m"
       limits:
         memory: "50Mi"
-    jobs:
-      image_repo_sync:
-        requests:
-          memory: "128Mi"
-          cpu: "100m"
-        limits:
-          memory: "1024Mi"
+    jobs: {}
   probes:
     ceph-osd:
       ceph-osd:
@@ -345,14 +333,6 @@ daemonset:
   prefix_name: "osd"
 
 dependencies:
-  dynamic:
-    common:
-      local_image_registry:
-        jobs:
-          - ceph-osd-image-repo-sync
-        services:
-          - endpoint: node
-            service: local_image_registry
   static:
     osd:
       jobs:
@@ -361,10 +341,6 @@ dependencies:
       services:
         - endpoint: internal
           service: ceph_mon
-    image_repo_sync:
-      services:
-        - endpoint: internal
-          service: local_image_registry
     tests:
       jobs:
         - ceph-storage-keys-generator
@@ -387,18 +363,6 @@ bootstrap:
 
 endpoints:
   cluster_domain_suffix: cluster.local
-  local_image_registry:
-    name: docker-registry
-    namespace: docker-registry
-    hosts:
-      default: localhost
-      internal: docker-registry
-      node: localhost
-    host_fqdn_override:
-      default: null
-    port:
-      registry:
-        node: 5000
   oci_image_registry:
     name: oci-image-registry
     namespace: oci-image-registry
@@ -434,7 +398,6 @@ manifests:
   daemonset_osd: true
   job_bootstrap: false
   job_post_apply: true
-  job_image_repo_sync: true
   helm_tests: true
   secret_registry: true
 

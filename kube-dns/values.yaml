@@ -24,44 +24,20 @@ images:
     kube_dns_nanny: registry.k8s.io/k8s-dns-dnsmasq-nanny-amd64:1.14.5
     kube_dns_sidecar: registry.k8s.io/k8s-dns-sidecar-amd64:1.14.5
     dep_check: quay.io/airshipit/kubernetes-entrypoint:latest-ubuntu_noble
-    image_repo_sync: quay.io/airshipit/docker:27.5.0
   pull_policy: IfNotPresent
-  local_registry:
-    active: false
-    exclude:
-      - dep_check
-      - image_repo_sync
 
 pod:
   dns_policy: "Default"
   resources:
     enabled: false
-    jobs:
-      image_repo_sync:
-        requests:
-          memory: "128Mi"
-          cpu: "100m"
-        limits:
-          memory: "1024Mi"
+    jobs: {}
 
 networking:
   dnsDomain: cluster.local
   dnsIP: 10.96.0.10
 
 dependencies:
-  dynamic:
-    common:
-      local_image_registry:
-        jobs:
-          - kube-dns-image-repo-sync
-        services:
-          - endpoint: node
-            service: local_image_registry
   static:
-    image_repo_sync:
-      services:
-        - endpoint: internal
-          service: local_image_registry
     kube_dns:
       services: null
 
@@ -71,18 +47,6 @@ secrets:
 
 endpoints:
   cluster_domain_suffix: cluster.local
-  local_image_registry:
-    name: docker-registry
-    namespace: docker-registry
-    hosts:
-      default: localhost
-      internal: docker-registry
-      node: localhost
-    host_fqdn_override:
-      default: null
-    port:
-      registry:
-        node: 5000
   oci_image_registry:
     name: oci-image-registry
     namespace: oci-image-registry
@@ -103,7 +67,6 @@ manifests:
   configmap_bin: true
   configmap_kube_dns: true
   deployment_kube_dns: true
-  job_image_repo_sync: true
   secret_registry: true
   service_kube_dns: true
   serviceaccount_kube_dns: true

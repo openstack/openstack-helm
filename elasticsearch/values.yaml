@@ -29,13 +29,7 @@ images:
     dep_check: quay.io/airshipit/kubernetes-entrypoint:latest-ubuntu_noble
     snapshot_repository: quay.io/airshipit/ceph-config-helper:ubuntu_noble_20.2.4-1-20260902
     elasticsearch_templates: docker.io/linuxserver/yq:latest
-    image_repo_sync: quay.io/airshipit/docker:27.5.0
   pull_policy: "IfNotPresent"
-  local_registry:
-    active: false
-    exclude:
-      - dep_check
-      - image_repo_sync
 
 labels:
   client:
@@ -61,14 +55,6 @@ labels:
     node_selector_value: enabled
 
 dependencies:
-  dynamic:
-    common:
-      local_image_registry:
-        jobs:
-          - elasticsearch-image-repo-sync
-        services:
-          - endpoint: node
-            service: local_image_registry
   static:
     curator:
       services:
@@ -105,10 +91,6 @@ dependencies:
           service: elasticsearch
       jobs:
         - elasticsearch-s3-bucket
-    image_repo_sync:
-      services:
-        - endpoint: internal
-          service: local_image_registry
     prometheus_elasticsearch_exporter:
       services:
         - endpoint: internal
@@ -332,12 +314,6 @@ pod:
         limits:
           memory: "1024Mi"
       elasticsearch_templates:
-        requests:
-          memory: "128Mi"
-          cpu: "100m"
-        limits:
-          memory: "1024Mi"
-      image_repo_sync:
         requests:
           memory: "128Mi"
           cpu: "100m"
@@ -746,18 +722,6 @@ conf:
 
 endpoints:
   cluster_domain_suffix: cluster.local
-  local_image_registry:
-    name: docker-registry
-    namespace: docker-registry
-    hosts:
-      default: localhost
-      internal: docker-registry
-      node: localhost
-    host_fqdn_override:
-      default: null
-    port:
-      registry:
-        node: 5000
   oci_image_registry:
     name: oci-image-registry
     namespace: oci-image-registry
@@ -935,7 +899,6 @@ manifests:
   cron_verify_repositories: true
   deployment_client: true
   job_elasticsearch_templates: true
-  job_image_repo_sync: true
   job_snapshot_repository: true
   job_s3_user: true
   job_s3_bucket: true

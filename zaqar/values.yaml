@@ -36,13 +36,7 @@ images:
     zaqar_db_sync: quay.io/airshipit/zaqar:2026.2-ubuntu_resolute
     zaqar_api: quay.io/airshipit/zaqar:2026.2-ubuntu_resolute
     dep_check: quay.io/airshipit/kubernetes-entrypoint:latest-ubuntu_noble
-    image_repo_sync: docker.io/docker:17.07.0
   pull_policy: "IfNotPresent"
-  local_registry:
-    active: false
-    exclude:
-      - dep_check
-      - image_repo_sync
 
 network:
   api:
@@ -52,14 +46,6 @@ network:
       port: 30780
 
 dependencies:
-  dynamic:
-    common:
-      local_image_registry:
-        jobs:
-          - zaqar-image-repo-sync
-        services:
-          - endpoint: node
-            service: local_image_registry
   static:
     api:
       jobs:
@@ -136,18 +122,6 @@ identity:
 
 endpoints:
   cluster_domain_suffix: cluster.local
-  local_image_registry:
-    name: docker-registry
-    namespace: docker-registry
-    hosts:
-      default: localhost
-      internal: docker-registry
-      node: localhost
-    host_fqdn_override:
-      default: null
-    port:
-      registry:
-        node: 5000
   identity:
     name: keystone
     auth:
@@ -405,12 +379,6 @@ pod:
           cpu: "100m"
         limits:
           memory: "1024Mi"
-      image_repo_sync:
-        requests:
-          memory: "128Mi"
-          cpu: "100m"
-        limits:
-          memory: "1024Mi"
 
 jobs:
   bootstrap:
@@ -435,9 +403,6 @@ jobs:
     backoffLimit: 5
     activeDeadlineSeconds: 600
   tests:
-    backoffLimit: 5
-    activeDeadlineSeconds: 600
-  image_repo_sync:
     backoffLimit: 5
     activeDeadlineSeconds: 600
 
@@ -657,7 +622,6 @@ manifests:
   mariadb_db: true
   job_db_drop: false
   job_db_sync: true
-  job_image_repo_sync: true
   # -- Declare this chart's keystone user, roles and catalog entry as custom
   ## resources reconciled by the keystone chart's identity controller, instead
   ## of running the ks_user, ks_service and ks_endpoints jobs. Those three must

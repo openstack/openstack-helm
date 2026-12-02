@@ -31,25 +31,13 @@ pod:
         cpu: "100m"
       limits:
         memory: "1024Mi"
-    jobs:
-      image_repo_sync:
-        requests:
-          memory: "128Mi"
-          cpu: "100m"
-        limits:
-          memory: "1024Mi"
+    jobs: {}
 
 images:
   tags:
     nfs_provisioner: registry.k8s.io/sig-storage/nfs-provisioner:v4.0.8
     dep_check: quay.io/airshipit/kubernetes-entrypoint:latest-ubuntu_noble
-    image_repo_sync: quay.io/airshipit/docker:27.5.0
   pull_policy: IfNotPresent
-  local_registry:
-    active: false
-    exclude:
-      - dep_check
-      - image_repo_sync
 
 storage:
   type: hostPath
@@ -80,19 +68,7 @@ storageclass:
   name: null
 
 dependencies:
-  dynamic:
-    common:
-      local_image_registry:
-        jobs:
-          - nfs-image-repo-sync
-        services:
-          - endpoint: node
-            service: local_image_registry
   static:
-    image_repo_sync:
-      services:
-        - endpoint: internal
-          service: local_image_registry
     nfs:
       services: null
 
@@ -102,18 +78,6 @@ secrets:
 
 endpoints:
   cluster_domain_suffix: cluster.local
-  local_image_registry:
-    name: docker-registry
-    namespace: docker-registry
-    hosts:
-      default: localhost
-      internal: docker-registry
-      node: localhost
-    host_fqdn_override:
-      default: null
-    port:
-      registry:
-        node: 5000
   oci_image_registry:
     name: oci-image-registry
     namespace: oci-image-registry
@@ -143,7 +107,6 @@ endpoints:
 manifests:
   configmap_bin: true
   deployment: true
-  job_image_repo_sync: true
   secret_registry: true
   service: true
   storage_class: true

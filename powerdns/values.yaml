@@ -22,13 +22,7 @@ images:
     db_init: quay.io/airshipit/openstack-client:2026.2-ubuntu_resolute
     db_sync: quay.io/airshipit/mariadb:latest-ubuntu_noble
     dep_check: quay.io/airshipit/kubernetes-entrypoint:latest-ubuntu_noble
-    image_repo_sync: quay.io/airshipit/docker:27.5.0
   pull_policy: IfNotPresent
-  local_registry:
-    active: false
-    exclude:
-      - dep_check
-      - image_repo_sync
 
 pod:
   affinity:
@@ -66,12 +60,6 @@ pod:
         memory: "128Mi"
         cpu: "500m"
     jobs:
-      image_repo_sync:
-        requests:
-          memory: "128Mi"
-          cpu: "100m"
-        limits:
-          memory: "1024Mi"
       tests:
         requests:
           memory: "128Mi"
@@ -91,19 +79,7 @@ labels:
     node_selector_value: enabled
 
 dependencies:
-  dynamic:
-    common:
-      local_image_registry:
-        jobs:
-          - powerdns-image-repo-sync
-        services:
-          - endpoint: node
-            service: local_image_registry
   static:
-    image_repo_sync:
-      services:
-        - endpoint: internal
-          service: local_image_registry
     powerdns:
       jobs:
         - powerdns-db-init
@@ -128,18 +104,6 @@ network:
 
 endpoints:
   cluster_domain_suffix: cluster.local
-  local_image_registry:
-    name: docker-registry
-    namespace: docker-registry
-    hosts:
-      default: localhost
-      internal: docker-registry
-      node: localhost
-    host_fqdn_override:
-      default: null
-    port:
-      registry:
-        node: 5000
   oci_image_registry:
     name: oci-image-registry
     namespace: oci-image-registry

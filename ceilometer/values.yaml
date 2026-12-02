@@ -44,13 +44,7 @@ images:
     ceilometer_ipmi: quay.io/airshipit/ceilometer:2026.2-ubuntu_resolute
     ceilometer_notification: quay.io/airshipit/ceilometer:2026.2-ubuntu_resolute
     dep_check: quay.io/airshipit/kubernetes-entrypoint:latest-ubuntu_noble
-    image_repo_sync: docker.io/docker:17.07.0
   pull_policy: "IfNotPresent"
-  local_registry:
-    active: false
-    exclude:
-      - dep_check
-      - image_repo_sync
 
 ipmi_device: /dev/ipmi0
 
@@ -1602,14 +1596,6 @@ conf:
           - meter_sink
 
 dependencies:
-  dynamic:
-    common:
-      local_image_registry:
-        jobs:
-          - ceilometer-image-repo-sync
-        services:
-          - endpoint: node
-            service: local_image_registry
   static:
     central:
       jobs:
@@ -1671,10 +1657,6 @@ dependencies:
           service: oslo_db
         - endpoint: internal
           service: metric
-    image_repo_sync:
-      services:
-        - endpoint: internal
-          service: local_image_registry
 
 # Names of secrets used by bootstrap and environmental checks
 secrets:
@@ -1703,18 +1685,6 @@ identity:
 # required by this chart
 endpoints:
   cluster_domain_suffix: cluster.local
-  local_image_registry:
-    name: docker-registry
-    namespace: docker-registry
-    hosts:
-      default: localhost
-      internal: docker-registry
-      node: localhost
-    host_fqdn_override:
-      default: null
-    port:
-      registry:
-        node: 5000
   oci_image_registry:
     name: oci-image-registry
     namespace: oci-image-registry
@@ -1948,12 +1918,6 @@ pod:
           cpu: "100m"
         limits:
           memory: "1024Mi"
-      image_repo_sync:
-        requests:
-          memory: "128Mi"
-          cpu: "100m"
-        limits:
-          memory: "1024Mi"
 
 rabbitmq_topology:
   # -- API group of the RabbitMQ topology custom resources this chart renders
@@ -1978,7 +1942,6 @@ manifests:
   deployment_notification: true
   job_bootstrap: true
   job_db_sync: true
-  job_image_repo_sync: true
   # -- Declare this chart's keystone user and roles as custom resources
   ## reconciled by the keystone chart's identity controller, instead of running
   ## the ks_user job, which must be disabled: both paths write the same user's

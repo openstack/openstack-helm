@@ -85,13 +85,7 @@ images:
     nova_spiceproxy: quay.io/airshipit/nova:2026.2-ubuntu_resolute
     nova_spiceproxy_assets: quay.io/airshipit/nova:2026.2-ubuntu_resolute
     test: docker.io/xrally/xrally-openstack:2.0.0
-    image_repo_sync: docker.io/docker:17.07.0
     nova_wait_for_computes_init: quay.io/airshipit/ceph-config-helper:latest-ubuntu_noble
-  local_registry:
-    active: false
-    exclude:
-      - dep_check
-      - image_repo_sync
 
 jobs:
   # NOTE(portdirect): When using cells new nodes will be added to the cell on the hour by default.
@@ -258,13 +252,6 @@ network:
 
 dependencies:
   dynamic:
-    common:
-      local_image_registry:
-        jobs:
-          - nova-image-repo-sync
-        services:
-          - endpoint: node
-            service: local_image_registry
     targeted:
       ovn:
         compute:
@@ -483,10 +470,6 @@ dependencies:
           service: network
         - endpoint: internal
           service: compute_metadata
-    image_repo_sync:
-      services:
-        - endpoint: internal
-          service: local_image_registry
 
 console:
   # serial | spice | novnc | none
@@ -1325,18 +1308,6 @@ identity:
 # required by this chart
 endpoints:
   cluster_domain_suffix: cluster.local
-  local_image_registry:
-    name: docker-registry
-    namespace: docker-registry
-    hosts:
-      default: localhost
-      internal: docker-registry
-      node: localhost
-    host_fqdn_override:
-      default: null
-    port:
-      registry:
-        node: 5000
   oci_image_registry:
     name: oci-image-registry
     namespace: oci-image-registry
@@ -2292,12 +2263,6 @@ pod:
           cpu: "100m"
         limits:
           memory: "1024Mi"
-      image_repo_sync:
-        requests:
-          memory: "128Mi"
-          cpu: "100m"
-        limits:
-          memory: "1024Mi"
 
 network_policy:
   nova:
@@ -2402,7 +2367,6 @@ manifests:
   mariadb_db: true
   job_db_sync: true
   job_db_drop: false
-  job_image_repo_sync: true
   job_rabbit_init: false
   # -- Declare this chart's keystone users, roles and catalog entry as custom resources
   ## reconciled by the keystone chart's identity controller, instead of running

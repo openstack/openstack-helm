@@ -21,13 +21,7 @@ images:
     redis: docker.io/library/redis:4.0.1
     helm_tests: docker.io/redislabs/redis-py:latest
     dep_check: quay.io/airshipit/kubernetes-entrypoint:latest-ubuntu_noble
-    image_repo_sync: quay.io/airshipit/docker:27.5.0
   pull_policy: IfNotPresent
-  local_registry:
-    active: false
-    exclude:
-      - dep_check
-      - image_repo_sync
 
 pod:
   affinity:
@@ -57,12 +51,6 @@ pod:
         memory: "128Mi"
         cpu: "500m"
     jobs:
-      image_repo_sync:
-        requests:
-          memory: "128Mi"
-          cpu: "100m"
-        limits:
-          memory: "1024Mi"
       tests:
         requests:
           memory: "128Mi"
@@ -85,19 +73,7 @@ network:
   port: 6379
 
 dependencies:
-  dynamic:
-    common:
-      local_image_registry:
-        jobs:
-          - redis-image-repo-sync
-        services:
-          - endpoint: node
-            service: local_image_registry
   static:
-    image_repo_sync:
-      services:
-        - endpoint: internal
-          service: local_image_registry
     redis:
       services: null
 
@@ -107,18 +83,6 @@ secrets:
 
 endpoints:
   cluster_domain_suffix: cluster.local
-  local_image_registry:
-    name: docker-registry
-    namespace: docker-registry
-    hosts:
-      default: localhost
-      internal: docker-registry
-      node: localhost
-    host_fqdn_override:
-      default: null
-    port:
-      registry:
-        node: 5000
   oci_image_registry:
     name: oci-image-registry
     namespace: oci-image-registry
@@ -138,7 +102,6 @@ endpoints:
 manifests:
   configmap_bin: true
   deployment: true
-  job_image_repo_sync: true
   secret_registry: true
   service: true
   helm_tests: true
