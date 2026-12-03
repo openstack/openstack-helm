@@ -240,7 +240,6 @@ Kubernetes resources should be deployed:
       job_db_init: true
       job_db_sync: true
       job_db_drop: false
-      job_image_repo_sync: true
       job_ks_endpoints: true
       job_ks_service: true
       job_ks_user: true

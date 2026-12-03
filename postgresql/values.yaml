@@ -121,12 +121,6 @@ pod:
         memory: "128Mi"
         cpu: "500m"
     jobs:
-      image_repo_sync:
-        requests:
-          memory: "128Mi"
-          cpu: "100m"
-        limits:
-          memory: "1024Mi"
       prometheus_postgresql_exporter_create_user:
         limits:
           memory: "1024Mi"
@@ -151,17 +145,11 @@ images:
   tags:
     postgresql: "docker.io/library/postgres:14.5"
     dep_check: quay.io/airshipit/kubernetes-entrypoint:latest-ubuntu_noble
-    image_repo_sync: quay.io/airshipit/docker:27.5.0
     ks_user: quay.io/airshipit/openstack-client:2026.2-ubuntu_resolute
     prometheus_postgresql_exporter: docker.io/wrouesnel/postgres_exporter:v0.4.6
     prometheus_postgresql_exporter_create_user: "docker.io/library/postgres:14.5"
     postgresql_backup: "quay.io/airshipit/porthole-postgresql-utility:latest-ubuntu_jammy"
   pull_policy: "IfNotPresent"
-  local_registry:
-    active: false
-    exclude:
-      - dep_check
-      - image_repo_sync
 
 storage:
   pvc:
@@ -198,14 +186,6 @@ labels:
     node_selector_value: enabled
 
 dependencies:
-  dynamic:
-    common:
-      local_image_registry:
-        jobs:
-          - postgresql-image-repo-sync
-        services:
-          - endpoint: node
-            service: local_image_registry
   static:
     postgresql_backup:
       jobs:
@@ -217,10 +197,6 @@ dependencies:
       services:
         - endpoint: internal
           service: postgresql
-    image_repo_sync:
-      services:
-        - endpoint: internal
-          service: local_image_registry
     prometheus_postgresql_exporter_create_user:
       services:
         - endpoint: internal
@@ -364,18 +340,6 @@ identity:
 
 endpoints:
   cluster_domain_suffix: cluster.local
-  local_image_registry:
-    name: docker-registry
-    namespace: docker-registry
-    hosts:
-      default: localhost
-      internal: docker-registry
-      node: localhost
-    host_fqdn_override:
-      default: null
-    port:
-      registry:
-        node: 5000
   oci_image_registry:
     name: oci-image-registry
     namespace: oci-image-registry
@@ -477,7 +441,6 @@ manifests:
   certificates: false
   configmap_bin: true
   configmap_etc: true
-  job_image_repo_sync: true
   network_policy: false
   # -- Declare this chart's keystone user and roles as custom resources
   ## reconciled by the keystone chart's identity controller, instead of running

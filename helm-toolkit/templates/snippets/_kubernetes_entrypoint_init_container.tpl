@@ -20,19 +20,7 @@ values: |
     tags:
       dep_check: quay.io/airshipit/kubernetes-entrypoint:latest-ubuntu_focal
     pull_policy: IfNotPresent
-    local_registry:
-      active: true
-      exclude:
-        - dep_check
   dependencies:
-    dynamic:
-      common:
-        local_image_registry:
-          jobs:
-            - calico-image-repo-sync
-          services:
-            - endpoint: node
-              service: local_image_registry
     static:
       calico_node:
         services:
@@ -46,11 +34,6 @@ values: |
               - key: "status.phase"
                 value: "Succeeded"
   endpoints:
-    local_image_registry:
-      namespace: docker-registry
-      hosts:
-        default: localhost
-        node: localhost
     etcd:
       hosts:
         default: etcd
@@ -98,9 +81,9 @@ return: |
       - name: PATH
         value: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/
       - name: DEPENDENCY_SERVICE
-        value: "default:etcd,docker-registry:localhost"
+        value: "default:etcd"
       - name: DEPENDENCY_JOBS
-        value: "calico-image-repo-sync"
+        value: ""
       - name: DEPENDENCY_DAEMONSET
         value: ""
       - name: DEPENDENCY_CONTAINER
@@ -134,18 +117,10 @@ Values:
 
 {{- $_ := set $envAll.Values "__kubernetes_entrypoint_init_container" dict -}}
 {{- $_ := set $envAll.Values.__kubernetes_entrypoint_init_container "deps" dict -}}
-{{- if and ($envAll.Values.images.local_registry.active) (ne $component "image_repo_sync") -}}
-{{- if eq $component "pod_dependency" -}}
-{{- $_ := include "helm-toolkit.utils.merge" ( tuple $envAll.Values.__kubernetes_entrypoint_init_container.deps ( index $envAll.Values.pod_dependency ) $envAll.Values.dependencies.dynamic.common.local_image_registry ) -}}
-{{- else -}}
-{{- $_ := include "helm-toolkit.utils.merge" ( tuple $envAll.Values.__kubernetes_entrypoint_init_container.deps ( index $envAll.Values.dependencies.static $component ) $envAll.Values.dependencies.dynamic.common.local_image_registry ) -}}
-{{- end -}}
-{{- else -}}
 {{- if eq $component "pod_dependency" -}}
 {{- $_ := set $envAll.Values.__kubernetes_entrypoint_init_container "deps" ( index $envAll.Values.pod_dependency ) -}}
 {{- else -}}
 {{- $_ := set $envAll.Values.__kubernetes_entrypoint_init_container "deps" ( index $envAll.Values.dependencies.static $component ) -}}
-{{- end -}}
 {{- end -}}
 
 {{- if and ($envAll.Values.manifests.job_rabbit_init) (hasKey $envAll.Values.dependencies "dynamic") -}}

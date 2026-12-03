@@ -26,17 +26,11 @@ images:
     ovn_controller: quay.io/airshipit/ovn:ubuntu_noble
     ovn_controller_kubectl: quay.io/airshipit/ceph-config-helper:latest-ubuntu_noble
     dep_check: quay.io/airshipit/kubernetes-entrypoint:latest-ubuntu_noble
-    image_repo_sync: quay.io/airshipit/docker:27.5.0
     vector: docker.io/timberio/vector:0.51.1-debian
     ovn_logging_parser: quay.io/airshipit/neutron:2026.2-ubuntu_resolute
     ovn_bgp_agent: quay.io/airshipit/ovn-bgp-agent:2026.2-ubuntu_resolute
     frr: quay.io/airshipit/ovn-bgp-agent:2026.2-ubuntu_resolute
   pull_policy: "IfNotPresent"
-  local_registry:
-    active: false
-    exclude:
-      - dep_check
-      - image_repo_sync
 
 labels:
   ovn_ovsdb_nb:
@@ -477,13 +471,7 @@ pod:
         cpu: "100m"
       limits:
         memory: "256Mi"
-    jobs:
-      image_repo_sync:
-        requests:
-          memory: "128Mi"
-          cpu: "100m"
-        limits:
-          memory: "1024Mi"
+    jobs: {}
 
   sidecars:
     ovn_logging_parser: false
@@ -496,18 +484,6 @@ secrets:
 
 endpoints:
   cluster_domain_suffix: cluster.local
-  local_image_registry:
-    name: docker-registry
-    namespace: docker-registry
-    hosts:
-      default: localhost
-      internal: docker-registry
-      node: localhost
-    host_fqdn_override:
-      default: null
-    port:
-      registry:
-        node: 5000
   oci_image_registry:
     name: oci-image-registry
     namespace: oci-image-registry
@@ -587,14 +563,6 @@ network_policy:
       - {}
 
 dependencies:
-  dynamic:
-    common:
-      local_image_registry:
-        jobs:
-          - openvswitch-image-repo-sync
-        services:
-          - endpoint: node
-            service: local_image_registry
   static:
     ovn_ovsdb_nb: null
     ovn_ovsdb_sb: null
@@ -623,10 +591,6 @@ dependencies:
           labels:
             application: ovn
             component: ovn-controller
-    image_repo_sync:
-      services:
-        - endpoint: internal
-          service: local_image_registry
 
 manifests:
   configmap_bin: true
@@ -638,7 +602,6 @@ manifests:
   statefulset_ovn_ovsdb_sb: true
   deployment_ovn_northd: true
   daemonset_ovn_controller: true
-  job_image_repo_sync: true
   secret_registry: true
   daemonset_ovn_bgp_agent: false
 

@@ -38,12 +38,6 @@ images:
     csi_registrar: 'registry.k8s.io/sig-storage/csi-node-driver-registrar:v2.10.1'
     cephcsi: 'quay.io/cephcsi/cephcsi:v3.17.1'
     dep_check: quay.io/airshipit/kubernetes-entrypoint:latest-ubuntu_noble
-    image_repo_sync: 'quay.io/airshipit/docker:27.5.0'
-  local_registry:
-    active: false
-    exclude:
-      - dep_check
-      - image_repo_sync
 
 labels:
   job:
@@ -221,12 +215,6 @@ pod:
         requests:
           memory: "128Mi"
           cpu: "500m"
-      image_repo_sync:
-        requests:
-          memory: "128Mi"
-          cpu: "100m"
-        limits:
-          memory: "1024Mi"
   tolerations:
     rbd_provisioner:
       tolerations:
@@ -302,14 +290,6 @@ ext_ceph_cluster:
     connect: false
 
 dependencies:
-  dynamic:
-    common:
-      local_image_registry:
-        jobs:
-          - ceph-provisioners-image-repo-sync
-        services:
-          - endpoint: node
-            service: local_image_registry
   static:
     bootstrap:
       jobs: null
@@ -340,10 +320,6 @@ dependencies:
       services:
         - endpoint: internal
           service: ceph_mon
-    image_repo_sync:
-      services:
-        - endpoint: internal
-          service: local_image_registry
 
 bootstrap:
   enabled: false
@@ -420,18 +396,6 @@ storageclass:
 
 endpoints:
   cluster_domain_suffix: cluster.local
-  local_image_registry:
-    name: docker-registry
-    namespace: docker-registry
-    hosts:
-      default: localhost
-      internal: docker-registry
-      node: localhost
-    host_fqdn_override:
-      default: null
-    port:
-      registry:
-        node: 5000
   oci_image_registry:
     name: oci-image-registry
     namespace: oci-image-registry
@@ -470,7 +434,6 @@ manifests:
   deployment_csi_rbd_provisioner: true
   job_bootstrap: false
   job_cephfs_client_key: true
-  job_image_repo_sync: true
   job_namespace_client_key_cleaner: true
   job_namespace_client_key: true
   job_namespace_client_ceph_config: true

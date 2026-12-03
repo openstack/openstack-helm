@@ -50,13 +50,7 @@ images:
     keystone_domain_manage: quay.io/airshipit/keystone:2026.2-ubuntu_resolute
     identity_controller: quay.io/airshipit/openstack-client:2026.2-ubuntu_resolute
     dep_check: quay.io/airshipit/kubernetes-entrypoint:latest-ubuntu_noble
-    image_repo_sync: docker.io/docker:17.07.0
   pull_policy: "IfNotPresent"
-  local_registry:
-    active: false
-    exclude:
-      - dep_check
-      - image_repo_sync
 
 bootstrap:
   enabled: true
@@ -84,13 +78,6 @@ network:
 
 dependencies:
   dynamic:
-    common:
-      local_image_registry:
-        jobs:
-          - keystone-image-repo-sync
-        services:
-          - endpoint: node
-            service: local_image_registry
     rabbit_init:
       services:
         - service: oslo_messaging
@@ -152,10 +139,6 @@ dependencies:
       services:
         - endpoint: internal
           service: identity
-    image_repo_sync:
-      services:
-        - endpoint: internal
-          service: local_image_registry
 
 pod:
   env:
@@ -417,12 +400,6 @@ pod:
         limits:
           memory: "1024Mi"
       credential_cleanup:
-        requests:
-          memory: "128Mi"
-          cpu: "100m"
-        limits:
-          memory: "1024Mi"
-      image_repo_sync:
         requests:
           memory: "128Mi"
           cpu: "100m"
@@ -893,18 +870,6 @@ identity:
 # required by this chart
 endpoints:
   cluster_domain_suffix: cluster.local
-  local_image_registry:
-    name: docker-registry
-    namespace: docker-registry
-    hosts:
-      default: localhost
-      internal: docker-registry
-      node: localhost
-    host_fqdn_override:
-      default: null
-    port:
-      registry:
-        node: 5000
   oci_image_registry:
     name: oci-image-registry
     namespace: oci-image-registry
@@ -1139,7 +1104,6 @@ manifests:
   job_db_drop: false
   job_domain_manage: true
   job_fernet_setup: true
-  job_image_repo_sync: true
   job_rabbit_init: false
   pdb_api: true
   pod_rally_test: true

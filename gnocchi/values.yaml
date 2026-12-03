@@ -50,13 +50,7 @@ images:
     gnocchi_statsd: quay.io/attcomdev/ubuntu-source-gnocchi-statsd:3.0.3
     gnocchi_metricd: quay.io/attcomdev/ubuntu-source-gnocchi-metricd:3.0.3
     gnocchi_resources_cleaner: quay.io/attcomdev/ubuntu-source-gnocchi-base:3.0.3
-    image_repo_sync: quay.io/airshipit/docker:27.5.0
   pull_policy: "IfNotPresent"
-  local_registry:
-    active: false
-    exclude:
-      - dep_check
-      - image_repo_sync
 
 jobs:
   resources_cleaner:
@@ -82,14 +76,6 @@ network:
       port: 8125
 
 dependencies:
-  dynamic:
-    common:
-      local_image_registry:
-        jobs:
-          - gnocchi-image-repo-sync
-        services:
-          - endpoint: node
-            service: local_image_registry
   static:
     api:
       jobs:
@@ -196,10 +182,6 @@ dependencies:
           service: oslo_db_postgresql
         - endpoint: internal
           service: metric
-    image_repo_sync:
-      services:
-        - endpoint: internal
-          service: local_image_registry
 
 pod:
   # -- Extra sidecar containers and volumes to inject into the gnocchi-api
@@ -361,12 +343,6 @@ pod:
       tests:
         requests:
           memory: "124Mi"
-          cpu: "100m"
-        limits:
-          memory: "1024Mi"
-      image_repo_sync:
-        requests:
-          memory: "128Mi"
           cpu: "100m"
         limits:
           memory: "1024Mi"
@@ -538,18 +514,6 @@ identity:
 # required by this chart
 endpoints:
   cluster_domain_suffix: cluster.local
-  local_image_registry:
-    name: docker-registry
-    namespace: docker-registry
-    hosts:
-      default: localhost
-      internal: docker-registry
-      node: localhost
-    host_fqdn_override:
-      default: null
-    port:
-      registry:
-        node: 5000
   identity:
     name: keystone
     auth:
@@ -717,7 +681,6 @@ manifests:
   ## reconciled by the mariadb chart's db controller, instead of running the
   ## db-init job. Mutually exclusive with job_db_init.
   mariadb_db: true
-  job_image_repo_sync: true
   secret_db_indexer: true
   job_db_sync: true
   # -- Declare this chart's keystone user, roles and catalog entry as custom

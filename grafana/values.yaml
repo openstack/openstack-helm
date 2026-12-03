@@ -23,14 +23,8 @@ images:
     db_init: quay.io/airshipit/openstack-client:2026.2-ubuntu_resolute
     grafana_db_session_sync: quay.io/airshipit/openstack-client:2026.2-ubuntu_resolute
     selenium_tests: quay.io/airshipit/osh-selenium:latest-ubuntu_noble
-    image_repo_sync: quay.io/airshipit/docker:27.5.0
     grafana_image_renderer: docker.io/grafana/grafana-image-renderer:v5.12.7
   pull_policy: IfNotPresent
-  local_registry:
-    active: false
-    exclude:
-      - dep_check
-      - image_repo_sync
 
 # Use selenium v4 syntax
 selenium_v4: true
@@ -133,12 +127,6 @@ pod:
   resources:
     enabled: false
     jobs:
-      image_repo_sync:
-        requests:
-          memory: "128Mi"
-          cpu: "100m"
-        limits:
-          memory: "1024Mi"
       bootstrap:
         requests:
           memory: "128Mi"
@@ -190,18 +178,6 @@ pod:
 
 endpoints:
   cluster_domain_suffix: cluster.local
-  local_image_registry:
-    name: docker-registry
-    namespace: docker-registry
-    hosts:
-      default: localhost
-      internal: docker-registry
-      node: localhost
-    host_fqdn_override:
-      default: null
-    port:
-      registry:
-        node: 5000
   oci_image_registry:
     name: oci-image-registry
     namespace: oci-image-registry
@@ -312,14 +288,6 @@ endpoints:
         default: 389
 
 dependencies:
-  dynamic:
-    common:
-      local_image_registry:
-        jobs:
-          - grafana-image-repo-sync
-        services:
-          - endpoint: node
-            service: local_image_registry
   static:
     db_init:
       services:
@@ -344,10 +312,6 @@ dependencies:
       services:
         - endpoint: internal
           service: oslo_db
-    image_repo_sync:
-      services:
-        - endpoint: internal
-          service: local_image_registry
     set_admin_user:
       jobs:
         - grafana-db-init
@@ -457,7 +421,6 @@ manifests:
   ## db-init job. Mutually exclusive with job_db_init.
   mariadb_db: true
   job_db_session_sync: true
-  job_image_repo_sync: true
   job_set_admin_user: true
   job_run_migrator: true
   network_policy: false
