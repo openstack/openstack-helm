@@ -13,6 +13,7 @@
 ---
 images:
   tags:
+    bootstrap: quay.io/airshipit/openstack-client:2026.2-ubuntu_resolute
     db_init: quay.io/airshipit/openstack-client:2026.2-ubuntu_resolute
     db_sync: quay.io/airshipit/masakari:2026.2-ubuntu_resolute
     db_drop: quay.io/airshipit/openstack-client:2026.2-ubuntu_resolute
@@ -222,6 +223,36 @@ secrets:
   oci_image_registry:
     masakari: masakari-oci-image-registry
 
+bootstrap:
+  enabled: false
+  ks_user: admin
+  script: null
+  # Failover segments the bootstrap Job keeps in place, keyed by any name.
+  # Each segment is created if missing, and its recovery_method and
+  # description are updated when they change. Hosts are names, or maps with
+  # name, reserved, type and control_attributes. A host missing from the
+  # segment is added and its attributes are kept in line. With
+  # remove_unlisted_hosts, a segment host that is not listed is removed.
+  # A segment with enabled: false is left as it is. Host names are unique
+  # across segments, so to move a host, list it in its new segment and set
+  # remove_unlisted_hosts on the old one.
+  structured:
+    segments: {}
+    # compute:
+    #   enabled: true
+    #   name: compute
+    #   description: Compute hosts
+    #   recovery_method: auto
+    #   service_type: COMPUTE
+    #   host_type: COMPUTE
+    #   control_attributes: SSH
+    #   remove_unlisted_hosts: false
+    #   hosts:
+    #     - compute-0
+    #     - name: compute-1
+    #       reserved: true
+
+
 dependencies:
   static:
     masakari_api:
@@ -296,6 +327,12 @@ dependencies:
       services:
         - endpoint: internal
           service: identity
+    bootstrap:
+      services:
+        - endpoint: internal
+          service: identity
+        - endpoint: internal
+          service: instance_ha
 
 pod:
   # -- Extra sidecar containers and volumes to inject into the masakari-api
@@ -522,6 +559,13 @@ pod:
       limits:
         memory: "1024Mi"
     jobs:
+      bootstrap:
+        requests:
+          memory: "128Mi"
+          cpu: "100m"
+        limits:
+          memory: "1024Mi"
+          cpu: "2000m"
       rabbit_init:
         requests:
           memory: "128Mi"
@@ -726,6 +770,7 @@ manifests:
   ## be disabled: both paths write the same user's password and race on the
   ## same catalog entry.
   identity_entities: false
+  job_bootstrap: true
   job_ks_user: true
   job_db_sync: true
   job_db_init: false
