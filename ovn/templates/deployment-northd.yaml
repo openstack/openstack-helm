@@ -71,6 +71,23 @@ spec:
 {{ dict "envAll" . "component" "ovn_northd" "container" "northd" "type" "readiness" "probeTemplate" (include "northdReadinessProbeTemplate" . | fromYaml) | include "helm-toolkit.snippets.kubernetes_probe" | indent 10 }}
 {{ dict "envAll" . "component" "ovn_northd" "container" "northd" "type" "liveness" "probeTemplate" (include "northdReadinessProbeTemplate" . | fromYaml) | include "helm-toolkit.snippets.kubernetes_probe" | indent 10 }}
           env:
+{{- /*
+ovnkube.sh lists only as many members as the database Services have
+endpoints when northd starts, and never refreshes that list. Give northd
+every member, unless OVN_NORTH or OVN_SOUTH is set in pod.envs.
+*/}}
+{{- $env_names := list }}
+{{- range concat ($env_ovn.common | default list) ($env_ovn.northd | default list) }}
+{{- $env_names = append $env_names .name }}
+{{- end }}
+{{- if not (has "OVN_NORTH" $env_names) }}
+            - name: OVN_NORTH
+              value: {{ tuple "nb" "northd" $envAll | include "ovn.db_members" | quote }}
+{{- end }}
+{{- if not (has "OVN_SOUTH" $env_names) }}
+            - name: OVN_SOUTH
+              value: {{ tuple "sb" "northd" $envAll | include "ovn.db_members" | quote }}
+{{- end }}
 {{ if $env_ovn.common }}{{ toYaml $env_ovn.common | indent 12 }}{{ end }}
 {{ if $env_ovn.northd }}{{ toYaml $env_ovn.northd | indent 12 }}{{ end }}
 {{- end }}
