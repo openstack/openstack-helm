@@ -32,6 +32,9 @@ function start () {
 {{- if .Values.conf.plugins.taas.taas.enabled }}
         --config-file /etc/neutron/taas_plugin.ini \
 {{- end }}
+{{- if contains "firewall_v2" .Values.conf.neutron.DEFAULT.service_plugins }}
+        --config-file /etc/neutron/neutron_fwaas.conf \
+{{- end }}
 {{- if ( has "sriov" .Values.network.backend ) }}
         --config-file /etc/neutron/plugins/ml2/sriov_agent.ini \
 {{- end }}
