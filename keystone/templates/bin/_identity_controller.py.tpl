@@ -40,6 +40,13 @@ IDENTITY_CONTROLLER_ONESHOT: Run a single sweep and exit when set to 1.
 IDENTITY_CONTROLLER_KEYSTONE_REF_NAME: The Keystone this controller answers
     for. A resource whose spec.keystoneRef.name is set and differs is left
     untouched, so this controller can coexist with another one.
+IDENTITY_CONTROLLER_CREDENTIAL_REFS: JSON map from each OS_* variable that
+    comes from a secret to that secret's name and key, so the credentials
+    can be read again after Keystone refuses them.
+IDENTITY_CONTROLLER_AUTH_BACKOFF: Delay after Keystone first refuses the
+    administrative credentials. It doubles on every further refusal.
+IDENTITY_CONTROLLER_AUTH_BACKOFF_MAX: The longest delay between two login
+    attempts with credentials that Keystone refused.
 OS_*: the administrative credentials, from this chart's own
     keystone-keystone-admin secret. openstacksdk reads them from the
     environment, including OS_AUTH_TYPE and OS_CACERT, so an alternative
@@ -87,6 +94,15 @@ IDENTITY_CONTROLLER_REQUEST_TIMEOUT = int(
 IDENTITY_CONTROLLER_ONESHOT = os.getenv("IDENTITY_CONTROLLER_ONESHOT")
 IDENTITY_CONTROLLER_KEYSTONE_REF_NAME = os.getenv(
     "IDENTITY_CONTROLLER_KEYSTONE_REF_NAME", "keystone"
+)
+IDENTITY_CONTROLLER_CREDENTIAL_REFS = json.loads(
+    os.getenv("IDENTITY_CONTROLLER_CREDENTIAL_REFS") or "{}"
+)
+IDENTITY_CONTROLLER_AUTH_BACKOFF = int(
+    os.getenv("IDENTITY_CONTROLLER_AUTH_BACKOFF", 60)
+)
+IDENTITY_CONTROLLER_AUTH_BACKOFF_MAX = int(
+    os.getenv("IDENTITY_CONTROLLER_AUTH_BACKOFF_MAX", 600)
 )
 
 API_VERSION = f"{IDENTITY_CONTROLLER_API_GROUP}/v1alpha1"
@@ -203,8 +219,8 @@ class Kubernetes(object):
                 return None
             raise
 
-    def secret_key(self, name, key):
-        """Read one key out of a secret in the watched namespace."""
+    def read_secret(self, name):
+        """Read the data of a secret in the watched namespace, encoded."""
         try:
             secret = self.core.read_namespaced_secret(
                 name,
@@ -215,7 +231,16 @@ class Kubernetes(object):
             if error.status == 404:
                 raise ReconcileError(f"secret {name} does not exist")
             raise
-        data = secret.data or {}
+        return secret.data or {}
+
+    def secret_key(self, name, key, data=None):
+        """Read one key out of a secret in the watched namespace.
+
+        data is the secret's data from read_secret, when the caller has
+        already read it.
+        """
+        if data is None:
+            data = self.read_secret(name)
         if key not in data:
             raise ReconcileError(f"secret {name} has no key {key}")
         return base64.b64decode(data[key]).decode()
@@ -228,15 +253,44 @@ class Kubernetes(object):
 
 class Keystone(object):
     def __init__(self):
+        self.conn = None
+        # The values of the OS_* variables read from secrets that the
+        # connection was built from.
+        self.credentials = {}
+        self.connect()
+        # Name to id cache, dropped at the start of every sweep so that an
+        # object deleted out of band is looked up again.
+        self.domain_ids = {}
+
+    def connect(self):
+        """Build the connection from the OS_* environment as it is now."""
+        if self.conn is not None:
+            self.conn.close()
         # openstacksdk builds its auth plugin from the OS_* environment, so an
         # alternative keystoneauth plugin configured through identity.openrc
         # is honoured without this controller naming a plugin.
         self.conn = openstack.connect()
-        self.identity = self.conn.identity
+        # Recorded only once the connection exists, so that credentials a
+        # failed connect did not take are still reported as changed.
+        self.credentials = {
+            env: os.environ.get(env)
+            for env in IDENTITY_CONTROLLER_CREDENTIAL_REFS
+        }
         LOG.info(f"Created keystone client for {self.conn.config.name}")
-        # Name to id cache, dropped at the start of every sweep so that an
-        # object deleted out of band is looked up again.
-        self.domain_ids = {}
+
+    @property
+    def identity(self):
+        # Not built in connect: building the proxy already logs in, and a
+        # login belongs in Controller.run, which spaces out refused ones.
+        return self.conn.identity
+
+    def login(self):
+        """Get a token, raising Unauthorized if Keystone refuses the login.
+
+        Done through the session for the same reason as in password_accepted:
+        Connection.authorize would hide the status code.
+        """
+        self.conn.session.get_token()
 
     def domain_id(self, name):
         """Resolve a domain name to its id, caching within a sweep."""
@@ -844,6 +898,11 @@ class Controller(object):
         # Resources declined because they belong to another controller, logged
         # once each rather than once per sweep.
         self.declined = set()
+        # Until Keystone accepts the administrative credentials: the delay
+        # before the next login attempt, and when that attempt is due. The
+        # first login is due at once and goes the same way.
+        self.auth_backoff = 0
+        self.auth_retry_at = 0
 
     def desired_hash(self, handler, spec):
         payload = [json.dumps(spec, sort_keys=True)]
@@ -974,6 +1033,19 @@ class Controller(object):
 
         try:
             message, extra = handler.reconcile(spec)
+        except ks_exceptions.Unauthorized as error:
+            # The controller's own login was refused. The resource is not at
+            # fault, but its state is unknown until the login works again.
+            # The sweep stops here, in run.
+            self.applied.pop(key, None)
+            self.report(
+                handler,
+                obj,
+                False,
+                REASON_ERROR,
+                f"Keystone refused the controller's credentials: {error}",
+            )
+            raise
         except (ReconcileError,) + API_ERRORS as error:
             LOG.warning(f"{handler.kind}/{name}: {error}")
             self.applied.pop(key, None)
@@ -994,15 +1066,92 @@ class Controller(object):
                 name = obj.get("metadata", {}).get("name", "?")
                 try:
                     self.process(handler, obj)
+                except ks_exceptions.Unauthorized:
+                    # Every other resource would fail the same way, and each
+                    # attempt counts against lockout_failure_attempts.
+                    raise
                 except (ReconcileError,) + API_ERRORS as error:
                     LOG.warning(f"{handler.kind}/{name}: {error}")
                 except Exception as error:
                     LOG.exception(f"{handler.kind}/{name}: {error}")
 
+    def reload_credentials(self):
+        """Read the credentials from their secrets again.
+
+        The OS_* variables are fixed when the container starts, so after a
+        rotation they still hold the old values. Every value is read before
+        any is set, so a failed read changes nothing, and each secret is read
+        once. The values are compared with those the connection was built
+        from, not with the environment, so a change is reported until a
+        connection is built with it. Returns whether any of them changed.
+        """
+        secrets = {}
+        values = {}
+        for env, ref in IDENTITY_CONTROLLER_CREDENTIAL_REFS.items():
+            if ref["name"] not in secrets:
+                secrets[ref["name"]] = self.k8s.read_secret(ref["name"])
+            values[env] = self.k8s.secret_key(
+                ref["name"], ref["key"], secrets[ref["name"]]
+            )
+        changed = sorted(
+            env
+            for env, value in values.items()
+            if self.keystone.credentials.get(env) != value
+        )
+        os.environ.update(values)
+        if changed:
+            LOG.info(f"Credentials changed in their secrets: {changed}")
+        return bool(changed)
+
+    def login_due(self):
+        """Whether to try the administrative login again.
+
+        Keystone counts every refused login, and with the chart's default
+        [security_compliance] settings five of them lock the user out for
+        half an hour, whatever password comes next. So after a refusal the
+        login is tried again at once only if the credentials changed, and
+        otherwise after a delay that grows with every refusal. The delay
+        also covers an upgrade, where this pod can start with the new
+        password before the db-sync job sets it in Keystone.
+        """
+        try:
+            if self.reload_credentials():
+                self.keystone.connect()
+                return True
+        except (ReconcileError, ApiException) as error:
+            LOG.warning(f"Cannot read the credentials again: {error}")
+        return time.monotonic() >= self.auth_retry_at
+
+    def credentials_refused(self, error):
+        self.auth_backoff = min(
+            self.auth_backoff * 2 or IDENTITY_CONTROLLER_AUTH_BACKOFF,
+            IDENTITY_CONTROLLER_AUTH_BACKOFF_MAX,
+        )
+        self.auth_retry_at = time.monotonic() + self.auth_backoff
+        LOG.error(
+            f"Keystone refused the administrative credentials: {error}. "
+            f"Trying again in {self.auth_backoff}s, or as soon as they "
+            "change in their secrets"
+        )
+
     def run(self):
         while True:
             try:
-                self.sweep()
+                if self.auth_retry_at is None:
+                    self.sweep()
+                elif self.login_due():
+                    self.keystone.login()
+                    LOG.info("Keystone accepted the credentials")
+                    self.auth_backoff = 0
+                    self.auth_retry_at = None
+                    self.sweep()
+            except ks_exceptions.Unauthorized as error:
+                self.credentials_refused(error)
+            except ks_exceptions.ClientException as error:
+                # Only the login lets this through: the sweep handles every
+                # other error per resource. Keystone is normally not up yet
+                # on the first attempt.
+                LOG.warning(f"Cannot log in to Keystone: {error}")
             except Exception as error:
                 LOG.exception(f"Reconcile sweep failed: {error}")
             if IDENTITY_CONTROLLER_ONESHOT:
@@ -1031,7 +1180,7 @@ def main():
             controller = Controller()
             break
         except Exception as error:
-            # Keystone is normally not up yet on the first attempt.
+            # Keystone is not reached here: the first login is made in run.
             LOG.warning(f"Waiting to start: {error}")
             time.sleep(IDENTITY_CONTROLLER_RECONCILE_INTERVAL)
     controller.run()
