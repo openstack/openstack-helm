@@ -58,14 +58,12 @@ conf:
     notification:
       messaging_urls:
         type: multistring
-        values:
-          - rabbit://rabbitmq:password@rabbitmq.openstack.svc.cluster.local:5672/ceilometer
-          - rabbit://rabbitmq:password@rabbitmq.openstack.svc.cluster.local:5672/cinder
-          - rabbit://rabbitmq:password@rabbitmq.openstack.svc.cluster.local:5672/glance
-          - rabbit://rabbitmq:password@rabbitmq.openstack.svc.cluster.local:5672/nova
-          - rabbit://rabbitmq:password@rabbitmq.openstack.svc.cluster.local:5672/keystone
-          - rabbit://rabbitmq:password@rabbitmq.openstack.svc.cluster.local:5672/neutron
-          - rabbit://rabbitmq:password@rabbitmq.openstack.svc.cluster.local:5672/heat
+        # -- The URLs the notification agent consumes notifications from.
+        ## null builds one URL for each vhost in
+        ## endpoints.oslo_messaging.notification_vhosts, with the same
+        ## scheme, hosts and port as transport_url and the credentials of
+        ## endpoints.oslo_messaging.auth.admin.
+        values: null
     oslo_messaging_rabbit:
       # -- Durable and quorum queues, which RabbitMQ 4.x requires: it denies
       ## transient non-exclusive queues, and oslo.messaging declares its RPC,
@@ -1794,6 +1792,17 @@ endpoints:
     host_fqdn_override:
       default: null
     path: /ceilometer
+    # -- The vhosts of the services whose notifications the notification
+    ## agent consumes, without the leading slash. Used only when
+    ## conf.ceilometer.notification.messaging_urls.values is null.
+    notification_vhosts:
+      - ceilometer
+      - cinder
+      - glance
+      - nova
+      - keystone
+      - neutron
+      - heat
     scheme: rabbit
     port:
       amqp:
