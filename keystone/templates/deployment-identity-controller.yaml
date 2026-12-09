@@ -163,7 +163,23 @@ spec:
 {{- $_ := set $env "useCA" (ne $tlsSecret "") -}}
 {{- $_ := set $env "excludeVars" ($identityOpenrc.exclude_vars | default list) -}}
 {{- $_ := set $env "extraVars" ($identityOpenrc.extra_vars | default list) -}}
-{{- include "helm-toolkit.snippets.keystone_openrc_env_vars" $env | indent 12 }}
+{{- $openrcEnv := include "helm-toolkit.snippets.keystone_openrc_env_vars" $env }}
+{{- $openrcEnv | indent 12 }}
+            {{/*
+            Environment variables keep the values the container started with.
+            This tells the controller where each credential comes from, so it
+            can read them again when Keystone refuses them after a rotation.
+            */}}
+{{- $credentialRefs := dict }}
+{{- range $var := fromYamlArray $openrcEnv }}
+{{- with $var.valueFrom }}
+{{- with .secretKeyRef }}
+{{- $_ := set $credentialRefs $var.name (dict "name" .name "key" .key) }}
+{{- end }}
+{{- end }}
+{{- end }}
+            - name: IDENTITY_CONTROLLER_CREDENTIAL_REFS
+              value: {{ toJson $credentialRefs | quote }}
           volumeMounts:
             - name: pod-tmp
               mountPath: /tmp
