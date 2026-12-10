@@ -1,0 +1,18 @@
+---
+designate:
+  - |
+    Removed the trivial per-daemon start scripts. The ``designate-api``,
+    ``designate-central``, ``designate-mdns``, ``designate-producer``,
+    ``designate-worker`` and ``designate-sink`` commands are now specified
+    inline as the container ``command``, dropping the ConfigMap data entry and
+    ``/tmp/*.sh`` volume mount for each, and the ``preStop`` hook of the API
+    container.
+fixes:
+  - |
+    The ``designate-mdns``, ``designate-producer`` and ``designate-worker``
+    scripts did not ``exec`` the service, so bash stayed as PID 1 and did not
+    pass SIGTERM on. These pods were only stopped by SIGKILL when the
+    termination grace period ran out, and the services never shut down
+    cleanly. With the inline commands the service itself is PID 1 and
+    receives SIGTERM directly.
+...

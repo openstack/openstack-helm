@@ -66,13 +66,9 @@ spec:
 {{ tuple $envAll $envAll.Values.pod.resources.api | include "helm-toolkit.snippets.kubernetes_resources" | indent 10 }}
 {{ dict "envAll" $envAll "application" "designate" "container" "designate_api" | include "helm-toolkit.snippets.kubernetes_container_security_context" | indent 10 }}
           command:
-            - /tmp/designate-api.sh
-          lifecycle:
-            preStop:
-              exec:
-                command:
-                  - /tmp/designate-api.sh
-                  - stop
+            - uwsgi
+            - --ini
+            - /etc/designate/designate-api-uwsgi.ini
           ports:
             - name: dns-api
               containerPort: {{ tuple "dns" "internal" "api" . | include "helm-toolkit.endpoints.endpoint_port_lookup" }}
@@ -84,10 +80,6 @@ spec:
           volumeMounts:
             - name: oslo-lock-path
               mountPath: {{ .Values.conf.designate.oslo_concurrency.lock_path }}
-            - name: designate-bin
-              mountPath: /tmp/designate-api.sh
-              subPath: designate-api.sh
-              readOnly: true
             - name: pod-etc-designate
               mountPath: /etc/designate
             - name: pod-var-cache-designate
