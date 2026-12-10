@@ -1,0 +1,68 @@
+---
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+
+- job:
+    name: openstack-helm-images-build-mariadb
+    parent: openstack-helm-images-build
+    description: Build mariadb images
+    nodeset: openstack-helm-images-ubuntu-noble
+    vars: &mariadb_vars
+      currentdate: "{{ now(utc=True,fmt='%Y%m%d') }}"
+      container_images:
+        - context: mariadb
+          registry: quay.io
+          repository: quay.io/airshipit/mariadb
+          container_filename: Dockerfile.ubuntu
+          arch:
+            - linux/amd64
+          build_args:
+            - FROM=public.ecr.aws/docker/library/mariadb:10.11.6-jammy
+          tags:
+            - "latest-ubuntu_jammy"
+            - "ubuntu_jammy-{{ currentdate }}"
+        - context: mariadb
+          registry: quay.io
+          repository: quay.io/airshipit/mariadb
+          container_filename: Dockerfile.ubuntu
+          arch:
+            - linux/amd64
+          build_args:
+            - FROM=public.ecr.aws/docker/library/mariadb:11.4.8-noble
+          tags:
+            - "latest-ubuntu_noble"
+            - "ubuntu_noble-{{ currentdate }}"
+    files: &mariadb_files
+      - mariadb/.*
+      - zuul.d/mariadb.yaml
+      - zuul.d/test-openstack.*
+      - roles/.*
+      - playbooks/.*
+
+- job:
+    name: openstack-helm-images-upload-mariadb
+    parent: openstack-helm-images-upload
+    description: Build and upload mariadb images
+    dependencies:
+      - name: openstack-helm-images-buildset-registry
+      - name: openstack-helm-images-build-mariadb
+    vars: *mariadb_vars
+    files: *mariadb_files
+
+- job:
+    name: openstack-helm-images-promote-mariadb
+    parent: openstack-helm-images-promote
+    description: Promote a previously published mariadb image to latest.
+    vars: *mariadb_vars
+    files: *mariadb_files
+...

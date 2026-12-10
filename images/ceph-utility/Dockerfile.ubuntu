@@ -1,0 +1,59 @@
+# syntax=docker/dockerfile:1
+ARG FROM=quay.io/airshipit/ubuntu:noble
+FROM ${FROM}
+
+ARG KUBE_VERSION=1.36.3
+
+ARG CEPH_RELEASE
+ARG CEPH_RELEASE_TAG
+ARG CEPH_REPO
+ARG CEPH_KEY
+
+ARG DEBIAN_FRONTEND=noninteractive
+
+RUN set -ex \
+    && sed -i '/^nobody:/d' /etc/passwd \
+    && echo "nobody:x:65534:65534:nobody:/nonexistent:/bin/bash" >> /etc/passwd \
+    && apt-get update \
+    && apt-get upgrade -y \
+    && apt-get install --no-install-recommends -y \
+         ca-certificates \
+         gnupg2 \
+         curl \
+    && mkdir -p /etc/apt/keyrings \
+    && curl -fsSL ${CEPH_KEY} -o /tmp/ceph-release.asc \
+    && gpg --batch --dearmor -o /etc/apt/keyrings/ceph.acs /tmp/ceph-release.asc \
+    && rm -f /tmp/ceph-release.asc \
+    && . /etc/os-release \
+    && echo "deb [signed-by=/etc/apt/keyrings/ceph.acs] ${CEPH_REPO} ${VERSION_CODENAME} main" \
+        > /etc/apt/sources.list.d/ceph.list \
+    && apt-get update \
+    && apt-get install --no-install-recommends -y \
+         vim \
+         sudo \
+         screen \
+         moreutils \
+         ceph=${CEPH_RELEASE_TAG} \
+         radosgw=${CEPH_RELEASE_TAG} \
+         python3 \
+         hexedit \
+         jq \
+         s3cmd \
+         rsyslog \
+         rsync \
+         xz-utils \
+         iperf \
+    && rm -f /usr/lib/python*/EXTERNALLY-MANAGED \
+    && curl -fsSL https://bootstrap.pypa.io/pip/get-pip.py -o /tmp/get-pip.py \
+    && python3 /tmp/get-pip.py \
+    && rm -f /tmp/get-pip.py \
+    && pip3 install --upgrade --no-cache-dir oslo.rootwrap \
+    && curl -fsSL https://dl.k8s.io/v${KUBE_VERSION}/bin/linux/amd64/kubectl \
+         -o /usr/local/bin/kubectl \
+    && chmod +x /usr/local/bin/kubectl \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/* \
+              /tmp/* \
+              /usr/share/{doc,man,locale}
+
+CMD ["/bin/bash"]

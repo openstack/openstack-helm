@@ -1,0 +1,67 @@
+---
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+
+- job:
+    name: openstack-helm-images-build-node-problem-detector
+    parent: openstack-helm-images-build
+    description: Build Node Problem Detector image
+    nodeset: openstack-helm-images-ubuntu-noble
+    vars: &node-problem-detector_vars
+      currentdate: "{{ now(utc=True,fmt='%Y%m%d') }}"
+      container_images:
+        - context: node-problem-detector
+          registry: quay.io
+          repository: quay.io/airshipit/node-problem-detector
+          container_filename: Dockerfile
+          arch:
+            - linux/amd64
+          tags:
+            - latest-ubuntu_jammy
+            - "ubuntu_jammy-{{ currentdate }}"
+          build_args:
+            - FROM=quay.io/airshipit/ubuntu:jammy
+        - context: node-problem-detector
+          registry: quay.io
+          repository: quay.io/airshipit/node-problem-detector
+          container_filename: Dockerfile
+          arch:
+            - linux/amd64
+          tags:
+            - latest-ubuntu_noble
+            - "ubuntu-noble-{{ currentdate }}"
+          build_args:
+            - FROM=quay.io/airshipit/ubuntu:noble
+    files: &node-problem-detector_files
+      - node-problem-detector/.*
+      - zuul.d/node-problem-detector.yaml
+      - roles/.*
+      - playbooks/.*
+
+- job:
+    name: openstack-helm-images-upload-node-problem-detector
+    parent: openstack-helm-images-upload
+    description: Build and upload Node problem detector image
+    dependencies:
+      - name: openstack-helm-images-buildset-registry
+      - name: openstack-helm-images-build-node-problem-detector
+    vars: *node-problem-detector_vars
+    files: *node-problem-detector_files
+
+- job:
+    name: openstack-helm-images-promote-node-problem-detector
+    parent: openstack-helm-images-promote
+    description: Promote a previously published Node Problem Detector image.
+    vars: *node-problem-detector_vars
+    files: *node-problem-detector_files
+...

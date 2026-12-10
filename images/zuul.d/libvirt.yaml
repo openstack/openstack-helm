@@ -1,0 +1,96 @@
+---
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+
+- job:
+    name: openstack-helm-images-build-libvirt
+    parent: openstack-helm-images-build
+    description: Build libvirt images
+    nodeset: openstack-helm-images-ubuntu-noble
+    vars: &libvirt_vars
+      currentdate: "{{ now(utc=True,fmt='%Y%m%d') }}"
+      container_images:
+        - context: libvirt
+          registry: quay.io
+          repository: quay.io/airshipit/libvirt
+          container_filename: Dockerfile
+          arch:
+            - linux/amd64
+          tags:
+            - "flamingo-ubuntu_noble-{{ currentdate }}"
+            - "flamingo-ubuntu_noble"
+            - "2025.2-ubuntu_noble-{{ currentdate }}"
+            - "2025.2-ubuntu_noble"
+          build_args:
+            - CEPH_REPO=https://mirror.mirantis.com/acicd/ceph-20.2.x/noble
+            - CEPH_KEY=https://mirror.mirantis.com/acicd/ceph-20.2.x/noble/release.asc
+            - FROM=quay.io/airshipit/ubuntu:noble
+            - RELEASE=flamingo
+        - context: libvirt
+          registry: quay.io
+          repository: quay.io/airshipit/libvirt
+          container_filename: Dockerfile
+          arch:
+            - linux/amd64
+          tags:
+            - "gazpacho-ubuntu_noble-{{ currentdate }}"
+            - "gazpacho-ubuntu_noble"
+            - "2026.1-ubuntu_noble-{{ currentdate }}"
+            - "2026.1-ubuntu_noble"
+          build_args:
+            - CEPH_REPO=https://mirror.mirantis.com/acicd/ceph-20.2.x/noble
+            - CEPH_KEY=https://mirror.mirantis.com/acicd/ceph-20.2.x/noble/release.asc
+            - FROM=quay.io/airshipit/ubuntu:noble
+            - RELEASE=gazpacho
+        - context: libvirt
+          registry: quay.io
+          repository: quay.io/airshipit/libvirt
+          container_filename: Dockerfile
+          arch:
+            - linux/amd64
+          tags:
+            - "hibiscus-ubuntu_resolute-{{ currentdate }}"
+            - "hibiscus-ubuntu_resolute"
+            - "2026.2-ubuntu_resolute-{{ currentdate }}"
+            - "2026.2-ubuntu_resolute"
+          build_args:
+            - CEPH_REPO=https://mirror.mirantis.com/acicd/ceph-20.2.x/resolute
+            - CEPH_KEY=https://mirror.mirantis.com/acicd/ceph-20.2.x/resolute/release.asc
+            # There is no resolute image in quay.io/airshipit/ubuntu, so pull
+            # Ubuntu upstream like the base image does.
+            - FROM=public.ecr.aws/ubuntu/ubuntu:resolute
+            - RELEASE=hibiscus
+    files: &libvirt_files
+      - libvirt/.*
+      - zuul.d/libvirt.yaml
+      - zuul.d/test-openstack.*
+      - roles/.*
+      - playbooks/.*
+
+- job:
+    name: openstack-helm-images-upload-libvirt
+    parent: openstack-helm-images-upload
+    description: Build and upload libvirt images
+    dependencies:
+      - name: openstack-helm-images-buildset-registry
+      - name: openstack-helm-images-build-libvirt
+    vars: *libvirt_vars
+    files: *libvirt_files
+
+- job:
+    name: openstack-helm-images-promote-libvirt
+    parent: openstack-helm-images-promote
+    description: Promote a previously published libvirt image to latest.
+    vars: *libvirt_vars
+    files: *libvirt_files
+...

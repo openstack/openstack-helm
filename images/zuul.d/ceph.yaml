@@ -1,0 +1,123 @@
+---
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+
+- job:
+    name: openstack-helm-images-build-ceph-common
+    parent: openstack-helm-images-build
+    abstract: true
+    vars:
+      currentdate: "{{ now(utc=True,fmt='%Y%m%d') }}"
+      container_images:
+        - &ceph_image
+          container_filename: Dockerfile.ubuntu
+          registry: quay.io
+          build_args:
+            - "FROM='quay.io/airshipit/ubuntu:noble'"
+            - "CEPH_RELEASE='tentacle'"
+            - "CEPH_RELEASE_TAG='20.2.4-1+mirantis1'"
+            - "CEPH_REPO='https://mirror.mirantis.com/acicd/ceph-20.2.x/noble'"
+            - "CEPH_KEY='https://mirror.mirantis.com/acicd/ceph-20.2.x/noble/release.asc'"
+          tags:
+            - latest-ubuntu_noble
+            - "ubuntu_noble_20.2.4-1-{{ currentdate }}"
+    files: &ceph_files
+      - ceph.*
+      - zuul.d/ceph.*
+      - roles/.*
+      - playbooks/.*
+
+- job:
+    name: openstack-helm-images-build-ceph-config-helper
+    parent: openstack-helm-images-build-ceph-common
+    description: Build ceph-config-helper images
+    vars: &ceph-config-helper_vars
+      currentdate: "{{ now(utc=True,fmt='%Y%m%d') }}"
+      container_images:
+        - <<: *ceph_image
+          context: ceph-config-helper
+          repository: quay.io/airshipit/ceph-config-helper
+
+- job:
+    name: openstack-helm-images-upload-ceph-config-helper
+    parent: openstack-helm-images-upload
+    description: Build and upload ceph-config-helper images
+    dependencies:
+      - name: openstack-helm-images-buildset-registry
+      - name: openstack-helm-images-build-ceph-config-helper
+    vars: *ceph-config-helper_vars
+    files: *ceph_files
+
+- job:
+    name: openstack-helm-images-promote-ceph-config-helper
+    parent: openstack-helm-images-promote
+    description: Promote a previously published ceph-config-helper image to latest.
+    vars: *ceph-config-helper_vars
+    files: *ceph_files
+
+- job:
+    name: openstack-helm-images-build-ceph-daemon
+    parent: openstack-helm-images-build-ceph-common
+    description: Build ceph-daemon images
+    vars: &ceph-daemon_vars
+      currentdate: "{{ now(utc=True,fmt='%Y%m%d') }}"
+      container_images:
+        - <<: *ceph_image
+          context: ceph-daemon
+          repository: quay.io/airshipit/ceph-daemon
+
+- job:
+    name: openstack-helm-images-upload-ceph-daemon
+    parent: openstack-helm-images-upload
+    description: Build and upload ceph-daemon images
+    dependencies:
+      - name: openstack-helm-images-buildset-registry
+      - name: openstack-helm-images-build-ceph-daemon
+    vars: *ceph-daemon_vars
+    files: *ceph_files
+
+- job:
+    name: openstack-helm-images-promote-ceph-daemon
+    parent: openstack-helm-images-promote
+    description: Promote a previously published ceph-daemon image to latest.
+    vars: *ceph-daemon_vars
+    files: *ceph_files
+
+- job:
+    name: openstack-helm-images-build-ceph-utility
+    parent: openstack-helm-images-build-ceph-common
+    description: Build ceph-utility images
+    vars: &ceph-utility_vars
+      currentdate: "{{ now(utc=True,fmt='%Y%m%d') }}"
+      container_images:
+        - <<: *ceph_image
+          context: ceph-utility
+          repository: quay.io/airshipit/ceph-utility
+
+- job:
+    name: openstack-helm-images-upload-ceph-utility
+    parent: openstack-helm-images-upload
+    description: Build and upload ceph-utility images
+    dependencies:
+      - name: openstack-helm-images-buildset-registry
+      - name: openstack-helm-images-build-ceph-utility
+    vars: *ceph-utility_vars
+    files: *ceph_files
+
+- job:
+    name: openstack-helm-images-promote-ceph-utility
+    parent: openstack-helm-images-promote
+    description: Promote a previously published ceph-utility image to latest.
+    vars: *ceph-utility_vars
+    files: *ceph_files
+...
