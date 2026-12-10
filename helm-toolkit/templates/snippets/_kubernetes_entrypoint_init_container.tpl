@@ -33,6 +33,12 @@ values: |
             fields:
               - key: "status.phase"
                 value: "Succeeded"
+        # Rendered as DEPENDENCY_FILE. Each file must be mounted into the
+        # init container through the mounts argument.
+        # Requires a kubernetes-entrypoint image with the file dependency.
+        files:
+          - path: /etc/calico/conf.d/credentials.conf
+            line: "# credentials-marker: 3f9a0c"
   endpoints:
     etcd:
       hosts:
@@ -92,6 +98,8 @@ return: |
         value: ""
       - name: DEPENDENCY_CUSTOM_RESOURCE
         value: "[{\"apiVersion\":\"argoproj.io/v1alpha1\",\"kind\":\"Workflow\",\"namespace\":\"default\",\"name\":\"wf-example\",\"fields\":[{\"key\":\"status.phase\",\"value\":\"Succeeded\"}]}]"
+      - name: DEPENDENCY_FILE
+        value: "[{\"line\":\"# credentials-marker: 3f9a0c\",\"path\":\"/etc/calico/conf.d/credentials.conf\"}]"
     command:
       - kubernetes-entrypoint
     volumeMounts:
@@ -177,6 +185,8 @@ Values:
       value: {{ if $deps.pod }}{{ toJson $deps.pod | quote }}{{ else }}""{{ end }}
     - name: DEPENDENCY_CUSTOM_RESOURCE
       value: {{ if $deps.custom_resources }}{{ toJson $deps.custom_resources | quote }}{{ else }}""{{ end }}
+    - name: DEPENDENCY_FILE
+      value: {{ if $deps.files }}{{ toJson $deps.files | quote }}{{ else }}""{{ end }}
   command:
     - kubernetes-entrypoint
   volumeMounts:
