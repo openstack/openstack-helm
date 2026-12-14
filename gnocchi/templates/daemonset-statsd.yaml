@@ -17,6 +17,10 @@ limitations under the License.
 
 {{- $mounts_gnocchi_statsd := .Values.pod.mounts.gnocchi_statsd.gnocchi_statsd }}
 {{- $mounts_gnocchi_statsd_init := .Values.pod.mounts.gnocchi_statsd.init_container }}
+{{- $etcSources := .Values.pod.etcSources.gnocchi_statsd }}
+{{- if and .Values.manifests.mariadb_db (ne .Values.conf.gnocchi.indexer.driver "postgresql") }}
+{{- $etcSources = append $etcSources (dict "secret" (dict "name" "gnocchi-db-conn")) }}
+{{- end }}
 
 {{- $serviceAccountName := "gnocchi-statsd" }}
 {{ tuple $envAll "statsd" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
@@ -76,6 +80,8 @@ spec:
             - gnocchi-statsd
             - --config-file
             - /etc/gnocchi/gnocchi.conf
+            - --config-dir
+            - /etc/gnocchi/gnocchi.conf.d
           ports:
             - name: gn-stats
               containerPort: {{ tuple "metric_statsd" "internal" "statsd" . | include "helm-toolkit.endpoints.endpoint_port_lookup" }}
@@ -89,6 +95,9 @@ spec:
             - name: gnocchi-etc
               mountPath: /etc/gnocchi/gnocchi.conf
               subPath: gnocchi.conf
+              readOnly: true
+            - name: gnocchi-etc-snippets
+              mountPath: /etc/gnocchi/gnocchi.conf.d/
               readOnly: true
             - name: gnocchi-etc
               mountPath: /etc/gnocchi/api-paste.ini
@@ -120,6 +129,14 @@ spec:
           secret:
             secretName: gnocchi-etc
             defaultMode: 0444
+        - name: gnocchi-etc-snippets
+{{- if $etcSources }}
+          projected:
+            sources:
+{{ toYaml $etcSources | indent 14 }}
+{{- else }}
+          emptyDir: {}
+{{- end }}
         - name: gnocchi-bin
           configMap:
             name: gnocchi-bin

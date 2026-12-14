@@ -226,6 +226,14 @@ pod:
     gnocchi_tests:
       init_container: null
       gnocchi_tests:
+  # -- This allows users to add Kubernetes Projected Volumes to be mounted at /etc/gnocchi/gnocchi.conf.d/
+  ## This is a list of projected volume source objects for each deployment/statefulset/daemonset/cronjob
+  ## https://kubernetes.io/docs/concepts/storage/projected-volumes/
+  etcSources:
+    gnocchi_api: []
+    gnocchi_metricd: []
+    gnocchi_statsd: []
+    gnocchi_db_sync: []
   replicas:
     api: 1
   lifecycle:
@@ -450,9 +458,9 @@ conf:
     database:
       max_retries: -1
       # -- Database connection URI. When empty the URI is auto-generated
-      ## from endpoints.oslo_db. Set to null to disable auto-generation,
-      ## e.g. when using an operator such as mariadb-operator that supplies
-      ## the connection string via a mounted configuration snippet.
+      ## from endpoints.oslo_db, unless manifests.mariadb_db is enabled. Set
+      ## to null to disable auto-generation. gnocchi does not read it: its
+      ## indexer overrides it with indexer.url.
       connection: ""
     storage:
       driver: ceph
@@ -465,8 +473,10 @@ conf:
     indexer:
       driver: postgresql
       # -- Indexer connection URI. When empty the URI is auto-generated
-      ## from endpoints.oslo_db (or oslo_db_postgresql). Set to null to
-      ## disable auto-generation.
+      ## from endpoints.oslo_db (or oslo_db_postgresql), unless
+      ## manifests.mariadb_db is enabled and the driver is not postgresql, in
+      ## which case the URI comes from the gnocchi-db-conn secret that the
+      ## Connection resource writes. Set to null to disable auto-generation.
       url: ""
     keystone_authtoken:
       auth_type: password
@@ -658,9 +668,8 @@ mariadb_db:
   ## The User and Connection resources read it from here.
   password_secret:
     # -- Render the secret from endpoints.oslo_db.auth.gnocchi.password. Set
-    ## to false to use a secret that already exists. The service config is
-    ## still rendered from endpoints.oslo_db.auth.gnocchi.password, so the
-    ## secret must hold the same password.
+    ## to false to use a secret that already exists, such as one synced from
+    ## an external secret store.
     create: true
     name: gnocchi-db-password
     key: password

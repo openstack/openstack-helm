@@ -17,6 +17,10 @@ limitations under the License.
 
 {{- $mounts_gnocchi_metricd := .Values.pod.mounts.gnocchi_metricd.gnocchi_metricd }}
 {{- $mounts_gnocchi_metricd_init := .Values.pod.mounts.gnocchi_metricd.init_container }}
+{{- $etcSources := .Values.pod.etcSources.gnocchi_metricd }}
+{{- if and .Values.manifests.mariadb_db (ne .Values.conf.gnocchi.indexer.driver "postgresql") }}
+{{- $etcSources = append $etcSources (dict "secret" (dict "name" "gnocchi-db-conn")) }}
+{{- end }}
 
 {{- $serviceAccountName := "gnocchi-metricd" }}
 {{ tuple $envAll "metricd" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
@@ -76,6 +80,8 @@ spec:
             - gnocchi-metricd
             - --config-file
             - /etc/gnocchi/gnocchi.conf
+            - --config-dir
+            - /etc/gnocchi/gnocchi.conf.d
           volumeMounts:
             - name: pod-tmp
               mountPath: /tmp
@@ -86,6 +92,9 @@ spec:
             - name: gnocchi-etc
               mountPath: /etc/gnocchi/gnocchi.conf
               subPath: gnocchi.conf
+              readOnly: true
+            - name: gnocchi-etc-snippets
+              mountPath: /etc/gnocchi/gnocchi.conf.d/
               readOnly: true
             - name: gnocchi-etc
               mountPath: /etc/gnocchi/policy.yaml
@@ -113,6 +122,14 @@ spec:
           secret:
             secretName: gnocchi-etc
             defaultMode: 0444
+        - name: gnocchi-etc-snippets
+{{- if $etcSources }}
+          projected:
+            sources:
+{{ toYaml $etcSources | indent 14 }}
+{{- else }}
+          emptyDir: {}
+{{- end }}
         - name: gnocchi-bin
           configMap:
             name: gnocchi-bin

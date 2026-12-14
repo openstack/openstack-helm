@@ -17,6 +17,12 @@ limitations under the License.
 
 {{- $mounts_gnocchi_api := .Values.pod.mounts.gnocchi_api.gnocchi_api }}
 {{- $mounts_gnocchi_api_init := .Values.pod.mounts.gnocchi_api.init_container }}
+{{- /* gnocchi-api runs under uwsgi with no arguments, so oslo.config reads the
+default config directory of the gnocchi project, /etc/gnocchi/gnocchi.conf.d. */}}
+{{- $etcSources := .Values.pod.etcSources.gnocchi_api }}
+{{- if and .Values.manifests.mariadb_db (ne .Values.conf.gnocchi.indexer.driver "postgresql") }}
+{{- $etcSources = append $etcSources (dict "secret" (dict "name" "gnocchi-db-conn")) }}
+{{- end }}
 
 {{- $serviceAccountName := "gnocchi-api" }}
 {{ tuple $envAll "api" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
@@ -106,6 +112,9 @@ spec:
               mountPath: /etc/gnocchi/gnocchi.conf
               subPath: gnocchi.conf
               readOnly: true
+            - name: gnocchi-etc-snippets
+              mountPath: /etc/gnocchi/gnocchi.conf.d/
+              readOnly: true
             {{- if .Values.conf.enable_paste }}
             - name: gnocchi-etc
               mountPath: /etc/gnocchi/api-paste.ini
@@ -142,6 +151,14 @@ spec:
           secret:
             secretName: gnocchi-etc
             defaultMode: 0444
+        - name: gnocchi-etc-snippets
+{{- if $etcSources }}
+          projected:
+            sources:
+{{ toYaml $etcSources | indent 14 }}
+{{- else }}
+          emptyDir: {}
+{{- end }}
         - name: gnocchi-bin
           configMap:
             name: gnocchi-bin

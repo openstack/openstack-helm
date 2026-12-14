@@ -16,4 +16,6 @@ limitations under the License.
 
 set -ex
 
-exec gnocchi-upgrade
+exec gnocchi-upgrade \
+  --config-file /etc/gnocchi/gnocchi.conf \
+  --config-dir /etc/gnocchi/gnocchi.conf.d
