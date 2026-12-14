@@ -1,0 +1,72 @@
+---
+# Run only the identity controller, against a Keystone that this release
+# does not deploy: one in another namespace, another cluster or outside
+# Kubernetes. The custom resources that the other charts render in this
+# namespace are then created in that Keystone.
+#
+# The release renders the controller, its RBAC, the custom resource
+# definitions, the keystone-bin ConfigMap with the controller script, and
+# the keystone-keystone-admin secret with the credentials it logs in with.
+#
+# Replace the host, scheme, port and admin password below with those of
+# your Keystone. keystone.openstack-helm.org is the public name the CI
+# gives the Keystone it deploys.
+
+manifests:
+  configmap_bin: true
+  configmap_etc: false
+  crds: true
+  deployment_identity_controller: true
+  cron_credential_rotate: false
+  cron_fernet_rotate: false
+  deployment_api: false
+  job_bootstrap: false
+  job_credential_cleanup: false
+  job_credential_setup: false
+  job_db_init: false
+  job_db_drop: false
+  job_db_sync: false
+  job_domain_manage: false
+  job_fernet_setup: false
+  job_rabbit_init: false
+  mariadb_db: false
+  network_policy: false
+  pdb_api: false
+  pod_rally_test: false
+  rabbitmq_topology: false
+  secret_db: false
+  secret_keystone: true
+  secret_rabbitmq: false
+  secret_registry: false
+  service_api: false
+
+endpoints:
+  identity:
+    # The controller logs in at the URL that these settings build, here
+    # http://keystone.openstack-helm.org/v3.
+    host_fqdn_override:
+      default:
+        host: keystone.openstack-helm.org
+    scheme:
+      default: http
+    port:
+      api:
+        default: 80
+        internal: 80
+        public: 80
+    auth:
+      admin:
+        # After the login, openstacksdk sends its requests to the identity
+        # endpoint in the catalog, for this interface and region. The
+        # internal endpoint of a Keystone deployed elsewhere is often an
+        # address that only its own cluster can reach.
+        interface: public
+        region_name: RegionOne
+        password: password
+
+dependencies:
+  static:
+    # The controller waits for the keystone-api Service by default, which a
+    # Keystone deployed elsewhere does not have here.
+    identity_controller: null
+...

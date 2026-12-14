@@ -222,6 +222,38 @@
       - ^roles/deploy-charts/files/keystone_federation/.*
 
 - job:
+    name: openstack-helm-keystone-external-2026-1-ubuntu_noble
+    description: |
+      Deploy keystone with its MariaDB, Memcached and RabbitMQ in the
+      external namespace, then a keystone release in the osh namespace that
+      runs only the identity controller (external-keystone.yaml) and
+      reaches the first one only through its public name, as it would reach
+      a Keystone deployed somewhere else. Apply the identity resources of
+      the placement chart in the osh namespace, and check in Keystone that
+      the user, its role assignments, the service and its endpoints exist
+      and that the user can log in.
+    parent: openstack-helm-deploy
+    nodeset: openstack-helm-1node-ubuntu_noble
+    run:
+      - playbooks/deploy-env.yaml
+      - playbooks/deploy-keystone-external.yaml
+    vars:
+      osh_openstack_client_image_tag: "2026.1-ubuntu_noble"
+      osh_values_overrides:
+        - "2026.1-ubuntu_noble.yaml"
+        - "gateway.yaml"
+      osh_keystone_external_values_overrides:
+        - "2026.1-ubuntu_noble.yaml"
+        - "external-keystone.yaml"
+    files:
+      - ^keystone/.*
+      - ^values_overrides/keystone/.*
+      - ^placement/templates/identity-entities\.yaml
+      - ^playbooks/deploy-keystone-external\.yaml
+      - ^roles/deploy-charts/tasks/keystone(_external)?\.yaml$
+      - ^roles/deploy-charts/files/keystone_external_test\.sh
+
+- job:
     name: openstack-helm-manila-2026-1-ubuntu_noble
     parent: openstack-helm-deploy
     nodeset: openstack-helm-5nodes-ubuntu_noble
