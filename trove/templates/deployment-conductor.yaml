@@ -17,6 +17,10 @@ limitations under the License.
 
 {{- $mounts_trove_conductor := .Values.pod.mounts.trove_conductor.trove_conductor }}
 {{- $mounts_trove_conductor_init := .Values.pod.mounts.trove_conductor.init_container }}
+{{- $etcSources := .Values.pod.etcSources.trove_conductor }}
+{{- if .Values.manifests.mariadb_db }}
+{{- $etcSources = append $etcSources (dict "secret" (dict "name" "trove-db-conn")) }}
+{{- end }}
 
 {{- $serviceAccountName := "trove-conductor" }}
 {{ tuple $envAll "conductor" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
@@ -71,6 +75,8 @@ spec:
             - trove-conductor
             - --config-file
             - /etc/trove/trove.conf
+            - --config-dir
+            - /etc/trove/trove.conf.d
           volumeMounts:
             - name: pod-tmp
               mountPath: /tmp
@@ -80,6 +86,10 @@ spec:
               mountPath: /etc/trove/trove.conf
               subPath: trove.conf
               readOnly: true
+            - name: trove-etc-snippets
+              mountPath: /etc/trove/trove.conf.d/
+              readOnly: true
+{{- dict "enabled" .Values.tls.oslo_db "name" "client-certs" "path" "/etc/mysql/certs" | include "helm-toolkit.snippets.tls_volume_mount" | indent 12 }}
             - name: trove-etc
               mountPath: {{ .Values.conf.trove.DEFAULT.log_config_append }}
               subPath: {{ base .Values.conf.trove.DEFAULT.log_config_append }}
@@ -102,5 +112,14 @@ spec:
           secret:
             secretName: trove-etc
             defaultMode: 0444
+        - name: trove-etc-snippets
+{{- if $etcSources }}
+          projected:
+            sources:
+{{ toYaml $etcSources | indent 14 }}
+{{- else }}
+          emptyDir: {}
+{{- end }}
+{{- dict "enabled" .Values.tls.oslo_db "name" "client-certs" "secretName" .Values.secrets.tls.client.trove | include "helm-toolkit.snippets.tls_volume" | indent 8 }}
 {{ if $mounts_trove_conductor.volumes }}{{ toYaml $mounts_trove_conductor.volumes | indent 8 }}{{ end }}
 {{- end }}

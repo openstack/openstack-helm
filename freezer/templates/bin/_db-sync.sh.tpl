@@ -16,4 +16,7 @@ limitations under the License.
 
 set -ex
 
-freezer-manage --config-file /etc/freezer/freezer.conf db sync
+freezer-manage \
+  --config-file /etc/freezer/freezer.conf \
+  --config-dir /etc/freezer/freezer.conf.d \
+  db sync

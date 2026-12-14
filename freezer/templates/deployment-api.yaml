@@ -23,6 +23,10 @@ httpGet:
 
 {{- $mounts_freezer_api := .Values.pod.mounts.freezer_api.freezer_api }}
 {{- $mounts_freezer_api_init := .Values.pod.mounts.freezer_api.init_container }}
+{{- $etcSources := .Values.pod.etcSources.freezer_api }}
+{{- if .Values.manifests.mariadb_db }}
+{{- $etcSources = append $etcSources (dict "secret" (dict "name" "freezer-db-conn")) }}
+{{- end }}
 
 {{- $serviceAccountName := "freezer-api" }}
 {{ tuple $envAll "api" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
@@ -76,6 +80,8 @@ spec:
             - freezer-api
             - --config-file
             - /etc/freezer/freezer.conf
+            - --config-dir
+            - /etc/freezer/freezer.conf.d
           env:
 {{- if or .Values.manifests.certificates .Values.tls.identity }}
             - name: REQUESTS_CA_BUNDLE
@@ -92,6 +98,9 @@ spec:
             - name: freezer-etc
               mountPath: /etc/freezer/freezer.conf
               subPath: freezer.conf
+              readOnly: true
+            - name: freezer-etc-snippets
+              mountPath: /etc/freezer/freezer.conf.d/
               readOnly: true
             - name: freezer-etc
               mountPath: /etc/freezer/api-paste.ini
@@ -121,6 +130,14 @@ spec:
           secret:
             secretName: freezer-etc
             defaultMode: 0444
+        - name: freezer-etc-snippets
+{{- if $etcSources }}
+          projected:
+            sources:
+{{ toYaml $etcSources | indent 14 }}
+{{- else }}
+          emptyDir: {}
+{{- end }}
 {{- dict "enabled" (or .Values.tls.oslo_db .Values.tls.oslo_messaging) "name" "client-certs" "secretName" .Values.secrets.tls.client.freezer | include "helm-toolkit.snippets.tls_volume" | indent 8 }}
 {{- dict "enabled" .Values.tls.identity "name" .Values.secrets.tls.backup.api.internal | include "helm-toolkit.snippets.tls_volume" | indent 8 }}
 {{ if $mounts_freezer_api.volumes }}{{ toYaml $mounts_freezer_api.volumes | indent 8 }}

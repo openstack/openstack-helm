@@ -150,6 +150,15 @@ pod:
       trove_db_sync:
         volumeMounts:
         volumes:
+  # -- This allows users to add Kubernetes Projected Volumes to be mounted at /etc/trove/trove.conf.d/
+  ## This is a list of projected volume source objects for each deployment/statefulset/daemonset/cronjob
+  ## https://kubernetes.io/docs/concepts/storage/projected-volumes/
+  etcSources:
+    trove_api: []
+    trove_conductor: []
+    trove_taskmanager: []
+    trove_db_purge: []
+    trove_db_sync: []
   replicas:
     api: 1
     conductor: 1
@@ -307,9 +316,12 @@ conf:
       network_isolation: false
     database:
       # -- Database connection URI. When empty the URI is auto-generated
-      ## from endpoints.oslo_db. Set to null to disable auto-generation,
-      ## e.g. when using an operator such as mariadb-operator that supplies
-      ## the connection string via a mounted configuration snippet.
+      ## from endpoints.oslo_db, unless manifests.mariadb_db is enabled, in
+      ## which case the connection comes from the trove-db-conn secret that
+      ## the Connection resource writes. Set to null to disable
+      ## auto-generation, e.g. when using an operator such as
+      ## mariadb-operator that supplies the connection string via a mounted
+      ## configuration snippet.
       connection: ""
     keystone_authtoken:
       auth_type: password
@@ -789,9 +801,8 @@ mariadb_db:
   ## The User and Connection resources read it from here.
   password_secret:
     # -- Render the secret from endpoints.oslo_db.auth.trove.password. Set
-    ## to false to use a secret that already exists. The service config is
-    ## still rendered from endpoints.oslo_db.auth.trove.password, so the
-    ## secret must hold the same password.
+    ## to false to use a secret that already exists, such as one synced from
+    ## an external secret store.
     create: true
     name: trove-db-password
     key: password

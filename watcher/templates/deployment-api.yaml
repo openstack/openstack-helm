@@ -17,6 +17,10 @@ limitations under the License.
 
 {{- $mounts_watcher_api := .Values.pod.mounts.watcher_api.watcher_api }}
 {{- $mounts_watcher_api_init := .Values.pod.mounts.watcher_api.init_container }}
+{{- $etcSources := .Values.pod.etcSources.watcher_api }}
+{{- if .Values.manifests.mariadb_db }}
+{{- $etcSources = append $etcSources (dict "secret" (dict "name" "watcher-db-conn")) }}
+{{- end }}
 
 {{- $serviceAccountName := "watcher-api" }}
 {{ tuple $envAll "api" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
@@ -85,6 +89,9 @@ spec:
               mountPath: /etc/watcher/watcher.conf
               subPath: watcher.conf
               readOnly: true
+            - name: watcher-etc-snippets
+              mountPath: /etc/watcher/watcher.conf.d/
+              readOnly: true
             - name: watcher-etc
               mountPath: /etc/watcher/watcher-api-uwsgi.ini
               subPath: watcher-api-uwsgi.ini
@@ -113,5 +120,13 @@ spec:
           secret:
             secretName: watcher-etc
             defaultMode: 0444
+        - name: watcher-etc-snippets
+{{- if $etcSources }}
+          projected:
+            sources:
+{{ toYaml $etcSources | indent 14 }}
+{{- else }}
+          emptyDir: {}
+{{- end }}
 {{ if $mounts_watcher_api.volumes }}{{ toYaml $mounts_watcher_api.volumes | indent 8 }}{{ end }}
 {{- end }}

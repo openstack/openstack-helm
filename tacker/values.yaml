@@ -226,6 +226,13 @@ pod:
       tacker_tests:
         volumeMounts:
         volumes:
+  # -- This allows users to add Kubernetes Projected Volumes to be mounted at /etc/tacker/tacker.conf.d/
+  ## This is a list of projected volume source objects for each deployment/statefulset/daemonset/cronjob
+  ## https://kubernetes.io/docs/concepts/storage/projected-volumes/
+  etcSources:
+    tacker_server: []
+    tacker_conductor: []
+    tacker_db_sync: []
 
 storage:
   storageClass: general
@@ -422,9 +429,12 @@ conf:
       max_pool_size: 1
       max_retries: "-1"
       # -- Database connection URI. When empty the URI is auto-generated
-      ## from endpoints.oslo_db. Set to null to disable auto-generation,
-      ## e.g. when using an operator such as mariadb-operator that supplies
-      ## the connection string via a mounted configuration snippet.
+      ## from endpoints.oslo_db, unless manifests.mariadb_db is enabled, in
+      ## which case the connection comes from the tacker-db-conn secret that
+      ## the Connection resource writes. Set to null to disable
+      ## auto-generation, e.g. when using an operator such as
+      ## mariadb-operator that supplies the connection string via a mounted
+      ## configuration snippet.
       connection: ""
     keystone_authtoken:
       service_type: nfv-orchestration
@@ -656,9 +666,8 @@ mariadb_db:
   ## The User and Connection resources read it from here.
   password_secret:
     # -- Render the secret from endpoints.oslo_db.auth.tacker.password. Set
-    ## to false to use a secret that already exists. The service config is
-    ## still rendered from endpoints.oslo_db.auth.tacker.password, so the
-    ## secret must hold the same password.
+    ## to false to use a secret that already exists, such as one synced from
+    ## an external secret store.
     create: true
     name: tacker-db-password
     key: password

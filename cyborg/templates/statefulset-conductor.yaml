@@ -26,6 +26,10 @@ the rename and the conductor would start.
 
 {{- $mounts_cyborg_conductor := .Values.pod.mounts.cyborg_conductor.cyborg_conductor }}
 {{- $mounts_cyborg_conductor_init := .Values.pod.mounts.cyborg_conductor.init_container }}
+{{- $etcSources := .Values.pod.etcSources.cyborg_conductor }}
+{{- if .Values.manifests.mariadb_db }}
+{{- $etcSources = append $etcSources (dict "secret" (dict "name" "cyborg-db-conn")) }}
+{{- end }}
 
 {{- $serviceAccountName := "cyborg-conductor" }}
 {{ tuple $envAll "conductor" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
@@ -82,6 +86,8 @@ spec:
             - cyborg-conductor
             - --config-file
             - /etc/cyborg/cyborg.conf
+            - --config-dir
+            - /etc/cyborg/cyborg.conf.d
           volumeMounts:
             - name: pod-tmp
               mountPath: /tmp
@@ -90,6 +96,9 @@ spec:
             - name: cyborg-etc
               mountPath: /etc/cyborg/cyborg.conf
               subPath: cyborg.conf
+              readOnly: true
+            - name: cyborg-etc-snippets
+              mountPath: /etc/cyborg/cyborg.conf.d/
               readOnly: true
             - name: cyborg-etc
               mountPath: {{ .Values.conf.cyborg.DEFAULT.log_config_append }}
@@ -113,5 +122,13 @@ spec:
           secret:
             secretName: cyborg-etc
             defaultMode: 0444
+        - name: cyborg-etc-snippets
+{{- if $etcSources }}
+          projected:
+            sources:
+{{ toYaml $etcSources | indent 14 }}
+{{- else }}
+          emptyDir: {}
+{{- end }}
 {{ if $mounts_cyborg_conductor.volumes }}{{ toYaml $mounts_cyborg_conductor.volumes | indent 8 }}{{ end }}
 {{- end }}

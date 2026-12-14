@@ -306,6 +306,12 @@ pod:
       zaqar_tests:
         volumeMounts:
         volumes:
+  # -- This allows users to add Kubernetes Projected Volumes to be mounted at /etc/zaqar/zaqar.conf.d/
+  ## This is a list of projected volume source objects for each deployment/statefulset/daemonset/cronjob
+  ## https://kubernetes.io/docs/concepts/storage/projected-volumes/
+  etcSources:
+    zaqar_api: []
+    zaqar_db_sync: []
   replicas:
     api: 1
   lifecycle:
@@ -424,6 +430,10 @@ conf:
     cache:
       backend: dogpile.cache.memory
     drivers:management_store:sqlalchemy:
+      # -- Management store connection URI. When empty the URI is
+      ## auto-generated from endpoints.oslo_db, unless manifests.mariadb_db
+      ## is enabled, in which case it comes from the zaqar-db-conn secret
+      ## that the Connection resource writes.
       uri:
     drivers:message_store:redis:
       uri: redis://redis:6379
@@ -602,9 +612,8 @@ mariadb_db:
   ## The User and Connection resources read it from here.
   password_secret:
     # -- Render the secret from endpoints.oslo_db.auth.zaqar.password. Set
-    ## to false to use a secret that already exists. The service config is
-    ## still rendered from endpoints.oslo_db.auth.zaqar.password, so the
-    ## secret must hold the same password.
+    ## to false to use a secret that already exists, such as one synced from
+    ## an external secret store.
     create: true
     name: zaqar-db-password
     key: password

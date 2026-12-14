@@ -25,6 +25,10 @@ the rename and the conductor would start.
 {{- $envAll := . }}
 {{- $mounts_tacker_conductor := .Values.pod.mounts.tacker_conductor.tacker_conductor }}
 {{- $mounts_tacker_conductor_init := .Values.pod.mounts.tacker_conductor.init_container }}
+{{- $etcSources := .Values.pod.etcSources.tacker_conductor }}
+{{- if .Values.manifests.mariadb_db }}
+{{- $etcSources = append $etcSources (dict "secret" (dict "name" "tacker-db-conn")) }}
+{{- end }}
 {{- $serviceAccountName := "tacker-conductor" }}
 {{ tuple $envAll "conductor" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
 ---
@@ -102,6 +106,10 @@ spec:
             mountPath: "/etc/tacker/tacker.conf"
             readOnly: yes
             subPath: tacker.conf
+          - name: tacker-etc-snippets
+            mountPath: /etc/tacker/tacker.conf.d/
+            readOnly: true
+{{- dict "enabled" .Values.tls.oslo_db "name" "client-certs" "path" "/etc/mysql/certs" | include "helm-toolkit.snippets.tls_volume_mount" | indent 10 }}
           - name: tacker-etc
             mountPath: "/etc/tacker/logging.conf"
             readOnly: yes
@@ -128,6 +136,15 @@ spec:
           secret:
             defaultMode: 292
             secretName: tacker-etc
+        - name: tacker-etc-snippets
+{{- if $etcSources }}
+          projected:
+            sources:
+{{ toYaml $etcSources | indent 14 }}
+{{- else }}
+          emptyDir: {}
+{{- end }}
+{{- dict "enabled" .Values.tls.oslo_db "name" "client-certs" "secretName" .Values.secrets.tls.client.tacker | include "helm-toolkit.snippets.tls_volume" | indent 8 }}
 {{- range $key, $volume := $envAll.Values.storage.volumes }}
         - name: {{ $key | replace "_" "-" }}
           persistentVolumeClaim:

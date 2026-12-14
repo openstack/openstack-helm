@@ -17,6 +17,10 @@ limitations under the License.
 
 {{- $mounts_mistral_periodic := .Values.pod.mounts.mistral_periodic.mistral_periodic }}
 {{- $mounts_mistral_periodic_init := .Values.pod.mounts.mistral_periodic.init_container }}
+{{- $etcSources := .Values.pod.etcSources.mistral_periodic }}
+{{- if .Values.manifests.mariadb_db }}
+{{- $etcSources = append $etcSources (dict "secret" (dict "name" "mistral-db-conn")) }}
+{{- end }}
 
 {{- $serviceAccountName := "mistral-periodic" }}
 {{ tuple $envAll "periodic" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
@@ -67,6 +71,8 @@ spec:
             - periodic
             - --config-file
             - /etc/mistral/mistral.conf
+            - --config-dir
+            - /etc/mistral/mistral.conf.d
           volumeMounts:
             - name: pod-tmp
               mountPath: /tmp
@@ -77,6 +83,9 @@ spec:
             - name: mistral-etc
               mountPath: /etc/mistral/mistral.conf
               subPath: mistral.conf
+              readOnly: true
+            - name: mistral-etc-snippets
+              mountPath: /etc/mistral/mistral.conf.d/
               readOnly: true
             {{- if .Values.conf.mistral.DEFAULT.log_config_append }}
             - name: mistral-etc
@@ -100,5 +109,13 @@ spec:
           secret:
             secretName: mistral-etc
             defaultMode: 0444
+        - name: mistral-etc-snippets
+{{- if $etcSources }}
+          projected:
+            sources:
+{{ toYaml $etcSources | indent 14 }}
+{{- else }}
+          emptyDir: {}
+{{- end }}
 {{ if $mounts_mistral_periodic.volumes }}{{ toYaml $mounts_mistral_periodic.volumes | indent 8 }}{{ end }}
 {{- end }}
