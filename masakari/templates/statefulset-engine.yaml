@@ -26,6 +26,10 @@ rename and the engine would start.
 
 {{- $mounts_masakari_engine := .Values.pod.mounts.masakari_engine.masakari_engine }}
 {{- $mounts_masakari_engine_init := .Values.pod.mounts.masakari_engine.init_container }}
+{{- $etcSources := .Values.pod.etcSources.masakari_engine }}
+{{- if .Values.manifests.mariadb_db }}
+{{- $etcSources = append $etcSources (dict "secret" (dict "name" "masakari-db-conn")) }}
+{{- end }}
 
 {{- $serviceAccountName := "masakari-engine" }}
 {{- tuple $envAll "masakari_engine" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
@@ -77,6 +81,8 @@ spec:
             - masakari-engine
             - --config-file
             - /etc/masakari/masakari.conf
+            - --config-dir
+            - /etc/masakari/masakari.conf.d
           volumeMounts:
             - name: pod-tmp
               mountPath: /tmp
@@ -87,6 +93,9 @@ spec:
             - name: masakari-etc
               mountPath: /etc/masakari/masakari.conf
               subPath: masakari.conf
+            - name: masakari-etc-snippets
+              mountPath: /etc/masakari/masakari.conf.d/
+              readOnly: true
 {{ if $mounts_masakari_engine.volumeMounts }}{{ toYaml $mounts_masakari_engine.volumeMounts | indent 12 }}{{ end }}
       volumes:
         - name: pod-tmp
@@ -103,5 +112,13 @@ spec:
           secret:
             secretName: masakari-etc
             defaultMode: 0444
+        - name: masakari-etc-snippets
+{{- if $etcSources }}
+          projected:
+            sources:
+{{ toYaml $etcSources | indent 14 }}
+{{- else }}
+          emptyDir: {}
+{{- end }}
 {{ if $mounts_masakari_engine.volumes}}{{ toYaml $mounts_masakari_engine.volumes | indent 8 }}{{ end }}
 {{- end }}
