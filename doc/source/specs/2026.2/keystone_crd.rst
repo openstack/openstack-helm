@@ -632,6 +632,16 @@ means being able to grant any role in Keystone. What changes is the shape of
 the request: a small declarative object that a reviewer can read, in place of a
 pod running a shell script.
 
+Reading the resources is another matter. The built-in ``view``, ``edit`` and
+``admin`` roles cover a custom resource only when an aggregated ClusterRole
+names it, so the chart renders one along with the definitions,
+``keystone.osh.openstack.org:view``, which grants ``get``, ``list`` and
+``watch`` on the eight kinds and is aggregated into ``view``. Whoever can read
+the namespace can then read its identity objects too. No secret is exposed: a
+``User`` names the secret that holds its password but does not carry it.
+Nothing with write verbs is aggregated into ``edit`` or ``admin``, for the
+reason above.
+
 Backward compatibility
 ----------------------
 
