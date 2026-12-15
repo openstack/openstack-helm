@@ -403,3 +403,14 @@ spec:
 {{- dict "enabled" (or $envAll.Values.tls.oslo_db $envAll.Values.tls.oslo_messaging) "name" "client-certs" "secretName" $envAll.Values.secrets.tls.client.cinder | include "helm-toolkit.snippets.tls_volume" | indent 8 }}
 {{ if $mounts_cinder_volume.volumes }}{{ toYaml $mounts_cinder_volume.volumes | indent 8 }}{{ end }}
 {{- end }}
+
+{{- /*
+manifests.deployment_volume defaulted to true and manifests.statefulset_volume
+to false. Now that the Deployment is gone, an override that set
+deployment_volume to false to disable cinder-volume would be silently ignored
+and cinder-volume would start, and an override that carries both old defaults
+would silently stop cinder-volume.
+*/}}
+{{- if hasKey .Values.manifests "deployment_volume" }}
+{{- fail "manifests.deployment_volume has been removed, use manifests.statefulset_volume" }}
+{{- end }}

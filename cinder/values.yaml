@@ -609,10 +609,11 @@ conf:
       # because every pod would register under the same host name and compete
       # for the same RPC queue, periodic tasks, and (without a Tooz coordination
       # backend plus `[DEFAULT] cluster`) uncoordinated locks. To scale
-      # `cinder-volume` beyond one replica, set this to null/empty and enable
-      # `manifests.statefulset_volume: true`; the StatefulSet gives each pod a
-      # stable, unique hostname (cinder-volume-0, cinder-volume-1, ...) that is
-      # used as the host value.
+      # `cinder-volume` beyond one replica, set this to null/empty; the
+      # StatefulSet gives each pod a stable, unique hostname (cinder-volume-0,
+      # cinder-volume-1, ...) that is used as the host value. Existing volumes
+      # keep the old host, so on a running cloud move them with
+      # `cinder-manage volume update_host` after the change.
       host: cinder-volume-worker
       # NOTE(portdirect): the bind port should not be defined, and is manipulated
       # via the endpoints section.
@@ -1342,19 +1343,18 @@ manifests:
   deployment_api: true
   deployment_backup: true
   deployment_scheduler: true
-  deployment_volume: true
-  # NOTE: When `statefulset_volume` is enabled, the `deployment_volume`
-  # manifest is automatically disabled. The StatefulSet gives each pod a
-  # stable, unique hostname (cinder-volume-0, cinder-volume-1, ...) which is
-  # required to scale `cinder-volume` beyond one replica. Also set
-  # `conf.cinder.DEFAULT.host` to null/empty so each pod uses its own pod
-  # name as the host value.
   # -- Declare this chart's messaging vhost, account and permissions
   ## as RabbitMQ custom resources reconciled by the rabbitmq chart's
   ## topology controller, instead of running the rabbit_init job. The
   ## two are mutually exclusive.
   rabbitmq_topology: true
-  statefulset_volume: false
+  # NOTE: cinder-volume runs as a StatefulSet. It gives each pod a stable,
+  # unique hostname (cinder-volume-0, cinder-volume-1, ...) which is
+  # required to scale `cinder-volume` beyond one replica. Also set
+  # `conf.cinder.DEFAULT.host` to null/empty so each pod uses its own pod
+  # name as the host value. This also renders the headless service the
+  # hostnames are published through. Set to false to not run cinder-volume.
+  statefulset_volume: true
   job_backup_storage_init: true
   job_bootstrap: true
   job_clean: true
