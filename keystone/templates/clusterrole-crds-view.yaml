@@ -1,0 +1,58 @@
+{{/*
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+   http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/}}
+
+{{/*
+Lets the built-in view ClusterRole read the identity custom resources. The
+default roles only cover custom resources that an aggregated ClusterRole names,
+so without this one a user or tool bound to view cannot read them. edit and
+admin aggregate view, so they get the same read access.
+
+Read only, and aggregated into view alone: creating a RoleAssignment or a User
+makes the identity controller act with Keystone admin credentials, so write
+access is left out of edit and admin, and must be granted explicitly.
+
+A spec names its password secret but does not carry the password, so this
+exposes no credential.
+
+Rendered with the definitions, so it is owned by the same release. The group
+literal must match the one in crds.yaml.
+*/}}
+
+{{- if and .Values.manifests.crds .Values.manifests.clusterrole_crds_view }}
+{{- $group := "keystone.osh.openstack.org" }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $group }}:view
+  labels:
+    rbac.authorization.k8s.io/aggregate-to-view: "true"
+{{ tuple . "keystone" "identity-controller" | include "helm-toolkit.snippets.kubernetes_metadata_labels" | indent 4 }}
+rules:
+  - apiGroups:
+      - {{ $group }}
+    resources:
+      - domains
+      - projects
+      - roles
+      - groups
+      - users
+      - roleassignments
+      - services
+      - endpoints
+    verbs:
+      - get
+      - list
+      - watch
+{{- end }}
