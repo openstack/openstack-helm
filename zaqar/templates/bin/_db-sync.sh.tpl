@@ -19,4 +19,5 @@ set -ex
 
 zaqar-sql-db-manage \
   --config-file /etc/zaqar/zaqar.conf \
+  --config-dir /etc/zaqar/zaqar.conf.d \
   upgrade head

@@ -17,6 +17,10 @@ limitations under the License.
 
 {{- $mounts_cyborg_api := .Values.pod.mounts.cyborg_api.cyborg_api }}
 {{- $mounts_cyborg_api_init := .Values.pod.mounts.cyborg_api.init_container }}
+{{- $etcSources := .Values.pod.etcSources.cyborg_api }}
+{{- if .Values.manifests.mariadb_db }}
+{{- $etcSources = append $etcSources (dict "secret" (dict "name" "cyborg-db-conn")) }}
+{{- end }}
 
 {{- $serviceAccountName := "cyborg-api" }}
 {{ tuple $envAll "api" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
@@ -101,6 +105,9 @@ spec:
               mountPath: /etc/cyborg/cyborg.conf
               subPath: cyborg.conf
               readOnly: true
+            - name: cyborg-etc-snippets
+              mountPath: /etc/cyborg/cyborg.conf.d/
+              readOnly: true
             - name: cyborg-etc
               mountPath: /etc/cyborg/cyborg-api-uwsgi.ini
               subPath: cyborg-api-uwsgi.ini
@@ -133,5 +140,13 @@ spec:
           secret:
             secretName: cyborg-etc
             defaultMode: 0444
+        - name: cyborg-etc-snippets
+{{- if $etcSources }}
+          projected:
+            sources:
+{{ toYaml $etcSources | indent 14 }}
+{{- else }}
+          emptyDir: {}
+{{- end }}
 {{ if $mounts_cyborg_api.volumes}}{{ toYaml $mounts_cyborg_api.volumes | indent 8 }}{{ end }}
 {{- end }}

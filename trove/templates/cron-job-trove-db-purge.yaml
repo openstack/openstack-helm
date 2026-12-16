@@ -17,6 +17,10 @@ limitations under the License.
 
 {{- $mounts_trove_db_purge := .Values.pod.mounts.trove_db_purge.trove_db_purge }}
 {{- $mounts_trove_db_purge_init := .Values.pod.mounts.trove_db_purge.init_container }}
+{{- $etcSources := .Values.pod.etcSources.trove_db_purge }}
+{{- if .Values.manifests.mariadb_db }}
+{{- $etcSources = append $etcSources (dict "secret" (dict "name" "trove-db-conn")) }}
+{{- end }}
 
 {{- $serviceAccountName := "trove-db-purge" }}
 {{ tuple $envAll "db_purge" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
@@ -71,6 +75,10 @@ spec:
                   mountPath: /etc/trove/trove.conf
                   subPath: trove.conf
                   readOnly: true
+                - name: trove-etc-snippets
+                  mountPath: /etc/trove/trove.conf.d/
+                  readOnly: true
+{{- dict "enabled" .Values.tls.oslo_db "name" "client-certs" "path" "/etc/mysql/certs" | include "helm-toolkit.snippets.tls_volume_mount" | indent 16 }}
                 - name: trove-etc
                   mountPath: {{ .Values.conf.trove.DEFAULT.log_config_append }}
                   subPath: {{ base .Values.conf.trove.DEFAULT.log_config_append }}
@@ -87,5 +95,14 @@ spec:
               secret:
                 secretName: trove-etc
                 defaultMode: 0444
+            - name: trove-etc-snippets
+{{- if $etcSources }}
+              projected:
+                sources:
+{{ toYaml $etcSources | indent 18 }}
+{{- else }}
+              emptyDir: {}
+{{- end }}
+{{- dict "enabled" .Values.tls.oslo_db "name" "client-certs" "secretName" .Values.secrets.tls.client.trove | include "helm-toolkit.snippets.tls_volume" | indent 12 }}
 {{ if $mounts_trove_db_purge.volumes }}{{ toYaml $mounts_trove_db_purge.volumes | indent 12 }}{{ end }}
 {{- end }}

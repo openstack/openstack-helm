@@ -27,6 +27,10 @@ tcpSocket:
 
 {{- $mounts_zaqar_api := .Values.pod.mounts.zaqar_api.zaqar_api }}
 {{- $mounts_zaqar_api_init := .Values.pod.mounts.zaqar_api.init_container }}
+{{- $etcSources := prepend .Values.pod.etcSources.zaqar_api (dict "secret" (dict "name" "zaqar-ks-etc")) }}
+{{- if .Values.manifests.mariadb_db }}
+{{- $etcSources = append $etcSources (dict "secret" (dict "name" "zaqar-db-conn")) }}
+{{- end }}
 
 {{- $serviceAccountName := "zaqar-api" }}
 {{ tuple $envAll "api" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
@@ -83,6 +87,8 @@ spec:
             - zaqar-server
             - --config-file
             - /etc/zaqar/zaqar.conf
+            - --config-dir
+            - /etc/zaqar/zaqar.conf.d
           ports:
             - name: z-api
               containerPort: {{ tuple "messaging" "internal" "api" . | include "helm-toolkit.endpoints.endpoint_port_lookup" }}
@@ -137,8 +143,7 @@ spec:
         - name: zaqar-etc-snippets
           projected:
             sources:
-              - secret:
-                  name: zaqar-ks-etc
+{{ toYaml $etcSources | indent 14 }}
 {{- dict "enabled" (or .Values.tls.oslo_db .Values.tls.oslo_messaging) "name" "client-certs" "secretName" .Values.secrets.tls.client.zaqar | include "helm-toolkit.snippets.tls_volume" | indent 8 }}
 {{- dict "enabled" (or .Values.manifests.certificates .Values.tls.identity) "name" .Values.secrets.tls.messaging.api.internal | include "helm-toolkit.snippets.tls_volume" | indent 8 }}
 {{ if $mounts_zaqar_api.volumes }}{{ toYaml $mounts_zaqar_api.volumes | indent 8 }}{{ end }}

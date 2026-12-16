@@ -16,6 +16,10 @@ limitations under the License.
 {{- $envAll := . }}
 {{- $mounts_tacker_server := .Values.pod.mounts.tacker_server.tacker_server }}
 {{- $mounts_tacker_server_init := .Values.pod.mounts.tacker_server.init_container }}
+{{- $etcSources := .Values.pod.etcSources.tacker_server }}
+{{- if .Values.manifests.mariadb_db }}
+{{- $etcSources = append $etcSources (dict "secret" (dict "name" "tacker-db-conn")) }}
+{{- end }}
 {{- $serviceAccountName := "tacker-server" }}
 {{ tuple $envAll "server" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
 ---
@@ -74,6 +78,10 @@ spec:
             mountPath: "/etc/tacker/tacker.conf"
             readOnly: yes
             subPath: tacker.conf
+          - name: tacker-etc-snippets
+            mountPath: /etc/tacker/tacker.conf.d/
+            readOnly: true
+{{- dict "enabled" .Values.tls.oslo_db "name" "client-certs" "path" "/etc/mysql/certs" | include "helm-toolkit.snippets.tls_volume_mount" | indent 10 }}
           - name: tacker-etc
             mountPath: "/etc/tacker/logging.conf"
             readOnly: yes
@@ -103,6 +111,15 @@ spec:
           secret:
             defaultMode: 292
             secretName: tacker-etc
+        - name: tacker-etc-snippets
+{{- if $etcSources }}
+          projected:
+            sources:
+{{ toYaml $etcSources | indent 14 }}
+{{- else }}
+          emptyDir: {}
+{{- end }}
+{{- dict "enabled" .Values.tls.oslo_db "name" "client-certs" "secretName" .Values.secrets.tls.client.tacker | include "helm-toolkit.snippets.tls_volume" | indent 8 }}
 {{- range $key, $volume := $envAll.Values.storage.volumes }}
         - name: {{ $key | replace "_" "-" }}
           persistentVolumeClaim:

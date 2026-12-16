@@ -16,4 +16,7 @@ limitations under the License.
 
 set -ex
 
-watcher-db-manage --config-file /etc/watcher/watcher.conf upgrade
+watcher-db-manage \
+  --config-file /etc/watcher/watcher.conf \
+  --config-dir /etc/watcher/watcher.conf.d \
+  upgrade

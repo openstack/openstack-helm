@@ -17,6 +17,10 @@ limitations under the License.
 
 {{- $mounts_magnum_api := .Values.pod.mounts.magnum_api.magnum_api }}
 {{- $mounts_magnum_api_init := .Values.pod.mounts.magnum_api.init_container }}
+{{- $etcSources := .Values.pod.etcSources.magnum_api }}
+{{- if .Values.manifests.mariadb_db }}
+{{- $etcSources = append $etcSources (dict "secret" (dict "name" "magnum-db-conn")) }}
+{{- end }}
 
 {{- $serviceAccountName := "magnum-api" }}
 {{ tuple $envAll "api" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
@@ -91,6 +95,9 @@ spec:
               mountPath: /etc/magnum/magnum.conf
               subPath: magnum.conf
               readOnly: true
+            - name: magnum-etc-snippets
+              mountPath: /etc/magnum/magnum.conf.d/
+              readOnly: true
             - name: magnum-etc
               mountPath: /etc/magnum/magnum-api-uwsgi.ini
               subPath: magnum-api-uwsgi.ini
@@ -133,5 +140,13 @@ spec:
           secret:
             secretName: magnum-etc
             defaultMode: 0444
+        - name: magnum-etc-snippets
+{{- if $etcSources }}
+          projected:
+            sources:
+{{ toYaml $etcSources | indent 14 }}
+{{- else }}
+          emptyDir: {}
+{{- end }}
 {{ if $mounts_magnum_api.volumes }}{{ toYaml $mounts_magnum_api.volumes | indent 8 }}{{ end }}
 {{- end }}

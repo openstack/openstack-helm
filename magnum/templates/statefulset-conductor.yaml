@@ -17,6 +17,10 @@ limitations under the License.
 
 {{- $mounts_magnum_conductor := .Values.pod.mounts.magnum_conductor.magnum_conductor }}
 {{- $mounts_magnum_conductor_init := .Values.pod.mounts.magnum_conductor.init_container }}
+{{- $etcSources := .Values.pod.etcSources.magnum_conductor }}
+{{- if .Values.manifests.mariadb_db }}
+{{- $etcSources = append $etcSources (dict "secret" (dict "name" "magnum-db-conn")) }}
+{{- end }}
 
 {{- $serviceAccountName := "magnum-conductor" }}
 {{ tuple $envAll "conductor" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
@@ -92,6 +96,8 @@ spec:
             - /etc/magnum/magnum.conf
             - --config-file
             - /tmp/pod-shared/magnum.conf
+            - --config-dir
+            - /etc/magnum/magnum.conf.d
           volumeMounts:
             - name: pod-tmp
               mountPath: /tmp
@@ -102,6 +108,9 @@ spec:
             - name: magnum-etc
               mountPath: /etc/magnum/magnum.conf
               subPath: magnum.conf
+              readOnly: true
+            - name: magnum-etc-snippets
+              mountPath: /etc/magnum/magnum.conf.d/
               readOnly: true
             {{- if .Values.conf.magnum.DEFAULT.log_config_append }}
             - name: magnum-etc
@@ -141,6 +150,14 @@ spec:
           secret:
             secretName: magnum-etc
             defaultMode: 0444
+        - name: magnum-etc-snippets
+{{- if $etcSources }}
+          projected:
+            sources:
+{{ toYaml $etcSources | indent 14 }}
+{{- else }}
+          emptyDir: {}
+{{- end }}
         - name: magnum-certificate-cache
           emptyDir: {}
 {{ if $mounts_magnum_conductor.volumes }}{{ toYaml $mounts_magnum_conductor.volumes | indent 8 }}{{ end }}

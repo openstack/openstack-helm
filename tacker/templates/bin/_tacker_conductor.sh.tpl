@@ -20,4 +20,4 @@ apt update
 apt install curl -y -f --install-suggests
 curl -o /tmp/helm.tar.gz https://get.helm.sh/helm-v3.11.2-linux-amd64.tar.gz
 tar zxf /tmp/helm.tar.gz -C /tmp/;mv /tmp/linux-amd64/helm /usr/local/bin/helm
-tacker-conductor --config-file /etc/tacker/tacker.conf
+tacker-conductor --config-file /etc/tacker/tacker.conf --config-dir /etc/tacker/tacker.conf.d

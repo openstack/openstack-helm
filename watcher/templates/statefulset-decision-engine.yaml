@@ -17,6 +17,10 @@ limitations under the License.
 
 {{- $mounts_watcher_decision_engine := .Values.pod.mounts.watcher_decision_engine.watcher_decision_engine }}
 {{- $mounts_watcher_decision_engine_init := .Values.pod.mounts.watcher_decision_engine.init_container }}
+{{- $etcSources := .Values.pod.etcSources.watcher_decision_engine }}
+{{- if .Values.manifests.mariadb_db }}
+{{- $etcSources = append $etcSources (dict "secret" (dict "name" "watcher-db-conn")) }}
+{{- end }}
 
 {{- $serviceAccountName := "watcher-decision-engine" }}
 {{ tuple $envAll "decision_engine" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
@@ -66,6 +70,8 @@ spec:
             - watcher-decision-engine
             - --config-file
             - /etc/watcher/watcher.conf
+            - --config-dir
+            - /etc/watcher/watcher.conf.d
           volumeMounts:
             - name: pod-tmp
               mountPath: /tmp
@@ -76,6 +82,9 @@ spec:
             - name: watcher-etc
               mountPath: /etc/watcher/watcher.conf
               subPath: watcher.conf
+              readOnly: true
+            - name: watcher-etc-snippets
+              mountPath: /etc/watcher/watcher.conf.d/
               readOnly: true
             - name: watcher-etc
               mountPath: {{ .Values.conf.watcher.DEFAULT.log_config_append }}
@@ -97,5 +106,13 @@ spec:
           secret:
             secretName: watcher-etc
             defaultMode: 0444
+        - name: watcher-etc-snippets
+{{- if $etcSources }}
+          projected:
+            sources:
+{{ toYaml $etcSources | indent 14 }}
+{{- else }}
+          emptyDir: {}
+{{- end }}
 {{ if $mounts_watcher_decision_engine.volumes }}{{ toYaml $mounts_watcher_decision_engine.volumes | indent 8 }}{{ end }}
 {{- end }}
