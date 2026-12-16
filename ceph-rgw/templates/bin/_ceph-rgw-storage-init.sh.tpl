@@ -33,6 +33,8 @@ function kube_ceph_keyring_gen () {
 set -ex
 if [ "x$STORAGE_BACKEND" == "xceph-rgw" ]; then
   ceph -s
+  # No tracing while the bootstrap key is handled.
+  set +x
   if USERINFO=$(ceph auth get {{ .Values.conf.rgw_bootstrap.entity }}); then
     KEYSTR=$(echo $USERINFO | sed 's/.*\( key = .*\) caps mon.*/\1/')
     echo $KEYSTR  > ${KEYRING}
@@ -52,6 +54,7 @@ type: Opaque
 data:
  ceph.keyring: $( kube_ceph_keyring_gen ${FINAL_KEYRING} "bootstrap.keyring.rgw"  )
 EOF
+  set -x
   kubectl apply --namespace ${NAMESPACE} -f ${SECRET}
 
 fi

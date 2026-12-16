@@ -17,6 +17,8 @@ limitations under the License.
 set -ex
 {{- $envAll := . }}
 
+# No tracing from here on: the admin key is handled.
+set +x
 CEPH_RBD_KEY=$(kubectl get secret ${PVC_CEPH_RBD_STORAGECLASS_ADMIN_SECRET_NAME} \
     --namespace=${PVC_CEPH_RBD_STORAGECLASS_DEPLOYED_NAMESPACE} \
     -o json )

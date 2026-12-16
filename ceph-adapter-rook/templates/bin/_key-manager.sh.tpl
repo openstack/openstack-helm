@@ -22,9 +22,12 @@ RETRY=0
 while true; do
   # We expect rook-ceph-tools pod to be up and running
   if ROOK_CEPH_TOOLS_POD=$(kubectl -n ${CEPH_CLUSTER_NAMESPACE} get pods --no-headers | awk '/rook-ceph-tools/{print $1}' | head -n 1) && [ -n "${ROOK_CEPH_TOOLS_POD}" ]; then
+    # No tracing while the admin key is handled.
+    set +x
     if CEPH_ADMIN_KEY=$(kubectl -n ${CEPH_CLUSTER_NAMESPACE} exec ${ROOK_CEPH_TOOLS_POD} -- ceph auth ls 2>/dev/null | grep -A1 "client.admin" | awk '/key:/{print $2}') && [ -n "${CEPH_ADMIN_KEY}" ]; then
       break
     fi
+    set -x
   fi
 
   RETRY=$((RETRY+1))
@@ -56,4 +59,5 @@ EOF
   } | kubectl apply --namespace ${kube_namespace} -f -
 }
 
+set +x
 ceph_activate_namespace ${DEPLOYMENT_NAMESPACE} "kubernetes.io/rbd" ${SECRET_NAME} "${CEPH_ADMIN_KEY}"
