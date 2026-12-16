@@ -32,6 +32,10 @@ httpGet:
 
 {{- $mounts_masakari_api := .Values.pod.mounts.masakari_api.masakari_api }}
 {{- $mounts_masakari_api_init := .Values.pod.mounts.masakari_api.init_container }}
+{{- $etcSources := .Values.pod.etcSources.masakari_api }}
+{{- if .Values.manifests.mariadb_db }}
+{{- $etcSources = append $etcSources (dict "secret" (dict "name" "masakari-db-conn")) }}
+{{- end }}
 
 {{- $serviceAccountName := "masakari-api" }}
 {{- tuple $envAll "masakari_api" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
@@ -81,6 +85,8 @@ spec:
             - masakari-api
             - --config-file
             - /etc/masakari/masakari.conf
+            - --config-dir
+            - /etc/masakari/masakari.conf.d
           ports:
             - name: n-api
               containerPort: {{ tuple "instance_ha" "service" "api" . | include "helm-toolkit.endpoints.endpoint_port_lookup" }}
@@ -96,6 +102,9 @@ spec:
             - name: masakari-etc
               mountPath: /etc/masakari/masakari.conf
               subPath: masakari.conf
+            - name: masakari-etc-snippets
+              mountPath: /etc/masakari/masakari.conf.d/
+              readOnly: true
             - name: masakari-etc
               mountPath: /etc/masakari/api-paste.ini
               subPath: api-paste.ini
@@ -118,6 +127,14 @@ spec:
           secret:
             secretName: masakari-etc
             defaultMode: 0444
+        - name: masakari-etc-snippets
+{{- if $etcSources }}
+          projected:
+            sources:
+{{ toYaml $etcSources | indent 14 }}
+{{- else }}
+          emptyDir: {}
+{{- end }}
 {{ if $mounts_masakari_api.volumes }}{{ toYaml $mounts_masakari_api.volumes | indent 8 }}{{ end }}
 {{- range $extraVolume := $envAll.Values.pod.extraVolumes.masakari_api }}
         - {{ tpl (toYaml $extraVolume) $envAll | indent 10 | trim }}

@@ -16,4 +16,7 @@ limitations under the License.
 
 set -ex
 
-masakari-manage db sync
+masakari-manage \
+  --config-file /etc/masakari/masakari.conf \
+  --config-dir /etc/masakari/masakari.conf.d \
+  db sync
