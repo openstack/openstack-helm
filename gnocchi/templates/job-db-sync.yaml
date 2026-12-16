@@ -20,6 +20,10 @@ the values, so add it there. */}}
 {{- $_ := set .Values.dependencies.static.db_sync "custom_resources" (append (.Values.dependencies.static.db_sync.custom_resources | default list) $connection) }}
 {{- end }}
 {{- $envAll := . }}
+{{- $etcSources := .Values.pod.etcSources.gnocchi_db_sync }}
+{{- if and .Values.manifests.mariadb_db (ne .Values.conf.gnocchi.indexer.driver "postgresql") }}
+{{- $etcSources = append $etcSources (dict "secret" (dict "name" "gnocchi-db-conn")) }}
+{{- end }}
 
 {{- $serviceAccountName := "gnocchi-db-sync" }}
 {{ tuple $envAll "db_sync" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
@@ -75,6 +79,9 @@ spec:
             - name: gnocchi-etc
               mountPath: /etc/gnocchi/gnocchi.conf
               subPath: gnocchi.conf
+            - name: gnocchi-etc-snippets
+              mountPath: /etc/gnocchi/gnocchi.conf.d/
+              readOnly: true
             - name: gnocchi-bin
               mountPath: /tmp/db-sync.sh
               subPath: db-sync.sh
@@ -95,6 +102,14 @@ spec:
           secret:
             secretName: gnocchi-etc
             defaultMode: 0444
+        - name: gnocchi-etc-snippets
+{{- if $etcSources }}
+          projected:
+            sources:
+{{ toYaml $etcSources | indent 14 }}
+{{- else }}
+          emptyDir: {}
+{{- end }}
         - name: gnocchi-bin
           configMap:
             name: gnocchi-bin
