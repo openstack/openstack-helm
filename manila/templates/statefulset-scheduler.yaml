@@ -12,7 +12,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */}}
 
-{{- if .Values.manifests.deployment_scheduler }}
+{{- if .Values.manifests.statefulset_scheduler }}
 {{- $envAll := . }}
 
 {{- $mounts_manila_scheduler := .Values.pod.mounts.manila_scheduler.manila_scheduler }}
@@ -26,7 +26,7 @@ limitations under the License.
 {{ tuple $envAll "scheduler" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: StatefulSet
 metadata:
   name: manila-scheduler
   annotations:
@@ -34,11 +34,13 @@ metadata:
   labels:
 {{ tuple $envAll "manila" "scheduler" | include "helm-toolkit.snippets.kubernetes_metadata_labels" | indent 4 }}
 spec:
+  serviceName: manila-scheduler
   replicas: {{ .Values.pod.replicas.scheduler }}
   selector:
     matchLabels:
 {{ tuple $envAll "manila" "scheduler" | include "helm-toolkit.snippets.kubernetes_metadata_labels" | indent 6 }}
-{{ tuple $envAll | include "helm-toolkit.snippets.kubernetes_upgrades_deployment" | indent 2 }}
+  podManagementPolicy: Parallel
+{{ tuple $envAll | include "helm-toolkit.snippets.kubernetes_upgrades_statefulset" | indent 2 }}
   template:
     metadata:
       labels:
@@ -138,4 +140,13 @@ spec:
 {{- dict "enabled" (or .Values.manifests.certificates .Values.tls.identity) "name" .Values.secrets.tls.share.api.internal | include "helm-toolkit.snippets.tls_volume" | indent 8 }}
 
 {{ if $mounts_manila_scheduler.volumes }}{{ toYaml $mounts_manila_scheduler.volumes | indent 8 }}{{ end }}
+{{- end }}
+
+{{- /*
+manifests.deployment_scheduler defaulted to true. Now that the Deployment is
+gone, an override that set it to false to disable manila-scheduler would be
+silently ignored and manila-scheduler would start.
+*/}}
+{{- if hasKey .Values.manifests "deployment_scheduler" }}
+{{- fail "manifests.deployment_scheduler has been removed, use manifests.statefulset_scheduler" }}
 {{- end }}

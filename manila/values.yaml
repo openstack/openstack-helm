@@ -613,9 +613,11 @@ conf:
       # because every pod would register under the same host name and compete
       # for the same RPC queue, periodic tasks, and (without a Tooz backend)
       # uncoordinated locks. To scale `manila-share` beyond one replica, set
-      # this to null/empty and enable `manifests.statefulset_share: true`;
-      # the StatefulSet gives each pod a stable, unique hostname
-      # (manila-share-0, manila-share-1, ...) that is used as the host value.
+      # this to null; the StatefulSets give each pod a stable, unique hostname
+      # (manila-share-0, manila-share-1, ...) that is used as the host value,
+      # for manila-scheduler and manila-data as well. Existing shares keep the
+      # old host, so on a running cloud move them with
+      # `manila-manage share update_host` after the change.
       host: manila-share-worker
     keystone_authtoken:
       auth_type: password
@@ -1052,15 +1054,16 @@ manifests:
   configmap_etc: true
   cron_db_purge: false
   deployment_api: true
-  deployment_scheduler: true
-  deployment_data: true
-  deployment_share: true
-  # NOTE: When `statefulset_share` is enabled, the `deployment_share` manifest
-  # is automatically disabled. The StatefulSet gives each pod a stable, unique
-  # hostname (manila-share-0, manila-share-1, ...) which is required to scale
-  # `manila-share` beyond one replica. Also set `conf.manila.DEFAULT.host` to
-  # null/empty so each pod uses its own pod name as the host value.
-  statefulset_share: false
+  # NOTE: manila-scheduler, manila-data and manila-share run as StatefulSets,
+  # which give each pod a stable, unique hostname (manila-share-0,
+  # manila-share-1, ...). With `conf.manila.DEFAULT.host` set to null each
+  # pod uses its own pod name as the host value, which is required to scale
+  # `manila-share` beyond one replica. Each value also renders the headless
+  # service the hostnames are published through. Set a value to false to not
+  # run that service.
+  statefulset_scheduler: true
+  statefulset_data: true
+  statefulset_share: true
   job_bootstrap: true
   job_db_init: false
   # -- Render the MariaDB Database/User/Grant/Connection custom resources
