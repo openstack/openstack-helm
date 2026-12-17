@@ -155,9 +155,15 @@ spec:
 {{- $identityOpenrc = $envAll.Values.identity.openrc }}
 {{- end }}
 {{- end }}
+{{- /*
+Trust the CA of the API it talks to: secrets.tls.ca when set, otherwise the
+API's own certificate secret, as the bootstrap and domain-manage jobs do.
+*/}}
 {{- $tlsSecret := "" }}
 {{- if $envAll.Values.secrets.tls.ca }}
 {{- $tlsSecret = $envAll.Values.secrets.tls.ca }}
+{{- else if and $envAll.Values.tls.identity $envAll.Values.secrets.tls.identity.api.internal }}
+{{- $tlsSecret = $envAll.Values.secrets.tls.identity.api.internal }}
 {{- end }}
 {{- $env := dict "ksUserSecret" $envAll.Values.secrets.identity.admin -}}
 {{- $_ := set $env "useCA" (ne $tlsSecret "") -}}

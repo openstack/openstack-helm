@@ -239,7 +239,7 @@ project and roles are declared by every chart that needs them:
         name: keystone
       name: cinder
       domain: service
-      description: Service User for RegionOne/service/cinder
+      description: Service User for service/cinder
       defaultProject:
         name: service
         domain: service
@@ -304,7 +304,7 @@ project and roles are declared by every chart that needs them:
         name: keystone
       name: cinderv3
       type: volumev3
-      description: "RegionOne: cinderv3 (volumev3) service"
+      description: cinderv3 (volumev3) service
     ---
     apiVersion: keystone.osh.openstack.org/v1alpha1
     kind: Endpoint
@@ -420,6 +420,58 @@ name, so a ninth kind would exist only as a prerequisite for ``Endpoint``. The
 controller creates the region when it is missing, instead of relying on the
 Identity API to create it, so the behaviour is the same on every Keystone
 version.
+
+Several regions, one Keystone
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+A region is a label on the endpoints in the service catalog. Several regions
+can share one Keystone. Each region is then its own deployment of the charts,
+usually in its own Kubernetes cluster, and its resources point at the shared
+Keystone.
+
+Each region needs its own identity controller. A controller reads the
+resources of one namespace in one cluster, and the resources of another region
+are never in that namespace.
+
+Of the eight kinds, only ``Endpoint`` belongs to a region: the controller looks
+an endpoint up by service, interface and region, so each region reads and
+writes only its own endpoints. Every other kind names a global Keystone
+object. When two regions render a ``User`` or a ``Service`` with the same
+Keystone name, both resolve to the same object, and both controllers manage
+it. The controller applies the whole spec again on every full resync, so two
+regions that render different values for one shared object overwrite each
+other's values without end.
+
+Resources for a shared object must therefore render the same spec in every
+region:
+
+* The ``User`` and ``Service`` descriptions do not contain the region. The
+  charts render ``Service User for <domain>/<service>`` and
+  ``<name> (<type>) service``. The jobs put the region into both texts, which
+  did no harm only because ``ks-user.sh`` and ``ks-service.sh`` never update a
+  user or a service that already exists.
+* A shared user has the same password in every region. If the passwords
+  differ, the controller in each region resets the password in turn, and the
+  services of the other region fail to authenticate until the next resync.
+  The same applies to ``enabled`` and the default project. Role assignments
+  do not conflict: a grant is only ever added, so two regions that grant
+  different roles to one user together grant both.
+* A shared service has the same name and type in every region, so that the
+  endpoints of all regions are listed under one service in the catalog.
+
+A region that wants to manage its users on its own gives them names of its
+own, through ``endpoints.identity.auth.<userClass>.username``. That value is
+both the ``User``'s ``spec.name`` and the name the service authenticates with,
+so the two stay consistent. Every chart in that region that authenticates as
+the user, such as Nova authenticating as the Neutron user, must use the same
+name. Services are not split this way. Keystone allows several services of one
+type, but clients expect one, and some settings can select a service by name,
+such as the second field of Nova's ``[cinder] catalog_info``.
+
+``metadata.name`` plays no part in any of this. It is a Kubernetes name, it is
+unique only within one namespace, and the controller never uses it to find a
+Keystone object. Resources in different regions can carry the same
+``metadata.name``.
 
 Keystone chart: the identity controller
 ---------------------------------------
