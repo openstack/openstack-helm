@@ -1,0 +1,180 @@
+---
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+
+# Every image job depends on this one, so its files: must cover the union of
+# all of their matchers. Without it the registry would start on every change
+# to a chart.
+- job:
+    name: openstack-helm-buildset-registry
+    parent: opendev-buildset-registry
+    timeout: 10800
+    voting: false
+    files:
+      - images/.*
+      - zuul.d/images_.*
+      - roles/(build|upload|promote)-container-image/.*
+      - playbooks/images_.*
+
+# In docker_images:
+# `context` is the folder in osh-images
+# `repository` is the repo on quay.io/airshipit
+# `tags` is a list of the tags when promoted
+#   (images are published with change id)
+# `dockerfile`. Explicit.
+- job:
+    name: openstack-helm-build-image
+    nodeset: openstack-helm-1node-ubuntu_noble
+    abstract: true
+    match-on-config-updates: false
+    roles:
+      - zuul: openstack/openstack-helm
+      - zuul: zuul/zuul-jobs
+    pre-run:
+      - playbooks/inject-keys.yaml
+      - playbooks/images_pre-build.yaml
+    run: playbooks/images_build.yml
+    dependencies:
+      - name: openstack-helm-buildset-registry
+    irrelevant-files: &irrelevant_files
+      - ^\.git.*
+      - ^.*\.(example|md|rst)$
+      - ^doc/.*
+      - ^releasenotes/.*
+    timeout: 10800
+
+# The child upload jobs must have dependencies
+# on the buildset regitsty jobs and on build jobs
+# for the images they are going to upload.
+- job:
+    name: openstack-helm-upload-image
+    abstract: true
+    match-on-config-updates: false
+    roles:
+      - zuul: openstack/openstack-helm
+      - zuul: zuul/zuul-jobs
+    timeout: 10800
+    pre-run:
+      - playbooks/inject-keys.yaml
+      - playbooks/images_pre-build.yaml
+    run:
+      - playbooks/images_upload.yaml
+    irrelevant-files: *irrelevant_files
+    secrets:
+      name: container_registry_credentials
+      secret: openstack-helm_images_registry_credentials
+
+
+# The child promote job must be run after upload job.
+- job:
+    name: openstack-helm-promote-image
+    abstract: true
+    match-on-config-updates: false
+    roles:
+      - zuul: openstack/openstack-helm
+      - zuul: zuul/zuul-jobs
+    pre-run:
+      - playbooks/inject-keys.yaml
+      - playbooks/images_pre-build.yaml
+    run:
+      - playbooks/images_promote.yaml
+    secrets:
+      name: container_registry_credentials
+      secret: openstack-helm_images_registry_credentials
+
+- job:
+    name: openstack-helm-build-image-base
+    parent: openstack-helm-build-image
+    vars: &base_vars
+      set_base_registry_prefix: true
+      currentdate: "{{ now(utc=True,fmt='%Y%m%d') }}"
+      container_images:
+        - context: images
+          registry: quay.io
+          repository: quay.io/airshipit/base
+          container_filename: base/Dockerfile
+          arch:
+            - linux/amd64
+          tags:
+            - "2025.2-ubuntu_noble"
+            - "2025.2-ubuntu_noble-{{ currentdate }}"
+          build_args:
+            - "CEPH_REPO='https://mirror.mirantis.com/acicd/ceph-20.2.x/noble'"
+            - "CEPH_KEY='https://mirror.mirantis.com/acicd/ceph-20.2.x/noble/release.asc'"
+            - "FROM='public.ecr.aws/ubuntu/ubuntu:noble'"
+        - context: images
+          registry: quay.io
+          repository: quay.io/airshipit/base
+          container_filename: base/Dockerfile
+          arch:
+            - linux/amd64
+          tags:
+            - "2026.1-ubuntu_noble"
+            - "2026.1-ubuntu_noble-{{ currentdate }}"
+          build_args:
+            - "CEPH_REPO='https://mirror.mirantis.com/acicd/ceph-20.2.x/noble'"
+            - "CEPH_KEY='https://mirror.mirantis.com/acicd/ceph-20.2.x/noble/release.asc'"
+            - "FROM='public.ecr.aws/ubuntu/ubuntu:noble'"
+        - context: images
+          registry: quay.io
+          repository: quay.io/airshipit/base
+          container_filename: base/Dockerfile
+          arch:
+            - linux/amd64
+          tags:
+            - "2026.2-ubuntu_resolute"
+            - "2026.2-ubuntu_resolute-{{ currentdate }}"
+          build_args:
+            - "CEPH_REPO='https://mirror.mirantis.com/acicd/ceph-20.2.x/resolute'"
+            - "CEPH_KEY='https://mirror.mirantis.com/acicd/ceph-20.2.x/resolute/release.asc'"
+            - "FROM='public.ecr.aws/ubuntu/ubuntu:resolute'"
+    # Run only when the base image or an image built on it changes.
+    # The infra images (apache-httpd, libvirt, mariadb, openvswitch, ...)
+    # do not use it. A new image built on it must be added to the list.
+    files: &base_files
+      - images/base/.*
+      - zuul.d/images_base.yaml
+      # Every compute kit image is built on this one, so a change to
+      # the code that builds the images rebuilds it and the kit
+      # tests it.
+      - roles/(build|upload|promote)-container-image/.*
+      - playbooks/images_.*
+      - images/(aodh|barbican|blazar|ceilometer|cinder|cloudkitty|cyborg)/.*
+      - images/(designate|freezer|freezer-api|glance|heat|horizon|ironic)/.*
+      - images/(keystone|magnum|manila|masakari|masakari-monitors|mistral)/.*
+      - images/(neutron|nova|octavia|openstack-client|ovn-bgp-agent)/.*
+      - images/(placement|skyline|swift|tacker|tempest|trove|watcher|zaqar)/.*
+      - zuul.d/images_(aodh|barbican|blazar|ceilometer|cinder|cloudkitty)\.yaml
+      - zuul.d/images_(cyborg|designate|freezer|freezer-api|glance|heat)\.yaml
+      - zuul.d/images_(horizon|ironic|keystone|magnum|manila|masakari)\.yaml
+      - zuul.d/images_(masakari-monitors|mistral|neutron|nova|octavia)\.yaml
+      - zuul.d/images_(openstack-client|ovn-bgp-agent|placement|skyline)\.yaml
+      - zuul.d/images_(swift|tacker|tempest|trove|watcher|zaqar)\.yaml
+
+- job:
+    name: openstack-helm-upload-image-base
+    parent: openstack-helm-upload-image
+    description: Build and upload base images
+    dependencies:
+      - name: openstack-helm-buildset-registry
+      - name: openstack-helm-build-image-base
+    vars: *base_vars
+    files: *base_files
+
+- job:
+    name: openstack-helm-promote-image-base
+    parent: openstack-helm-promote-image
+    description: Promote a previously published base image to latest.
+    vars: *base_vars
+    files: *base_files
+...
