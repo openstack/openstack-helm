@@ -862,13 +862,20 @@ def apply_connection_secret(obj, spec, data):
 def reconcile_connection(obj, spec):
     context = connection_context(spec)
     data = connection_secret_data(spec, context)
-    name = apply_connection_secret(obj, spec, data)
-    # Verify the credentials actually work before reporting Ready, so that a
-    # consumer waiting on this resource is not started against a broken
-    # connection. The credentials are the service account's, but the TLS
-    # material is this controller's: without it an account created REQUIRE
-    # X509 -- which is every account when the chart runs with certificates --
-    # could never be verified, and no Connection would ever become ready.
+    # Verify the credentials actually work before writing the secret and
+    # reporting Ready, so that a consumer is not started against a broken
+    # connection.
+    #
+    # Verifying first also matters for a password rotation: the new password
+    # is refused until its User has altered the account, and the secret keeps
+    # the old snippet until then. So a consumer that waits for a new line in
+    # the snippet never finds it next to a password that stops working once
+    # the account is altered.
+    #
+    # The credentials are the service account's, but the TLS material is this
+    # controller's: without it an account created REQUIRE X509 -- which is
+    # every account when the chart runs with certificates -- could never be
+    # verified, and no Connection would ever become ready.
     probe = pymysql.connect(
         host=context["Host"],
         port=int(context["Port"]),
@@ -879,7 +886,8 @@ def reconcile_connection(obj, spec):
         **client_tls_options(),
     )
     probe.close()
-    return f"secret {name} written and verified"
+    name = apply_connection_secret(obj, spec, data)
+    return f"secret {name} verified and written"
 
 
 HANDLERS = (
@@ -1035,6 +1043,14 @@ def reconcile(obj, handler, finalizer):
     if obj.kind == "User":
         password, _ = user_password(spec)
     elif obj.kind == "Connection":
+        # Read the password anew, not from this sweep's cache: a User earlier
+        # in the sweep may have cached it before Helm changed the secret and
+        # this Connection together. The snippet would then get the new format,
+        # such as a new credentials marker, with the old password, which the
+        # account still takes until the next sweep alters it. See
+        # doc/source/specs/2027.1/credentials_rotation.rst.
+        password_ref = spec.get("passwordSecretKeyRef") or {}
+        secrets.pop(password_ref.get("name"), None)
         password = connection_password(spec)
     extra = ""
     if password is not None:
