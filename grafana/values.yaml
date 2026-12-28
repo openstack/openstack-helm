@@ -17,7 +17,7 @@
 ---
 images:
   tags:
-    grafana: docker.io/grafana/grafana:13.2.4
+    grafana: docker.io/grafana/grafana:13.4.1
     mariadb: quay.io/airshipit/mariadb:latest-ubuntu_noble
     dep_check: quay.io/airshipit/kubernetes-entrypoint:latest-ubuntu_noble
     db_init: quay.io/airshipit/openstack-client:2026.2-ubuntu_resolute
@@ -87,9 +87,6 @@ pod:
           readOnlyRootFilesystem: true
         grafana_run_migrator:
           runAsUser: 65534
-          allowPrivilegeEscalation: false
-          readOnlyRootFilesystem: true
-        grafana_set_admin_password:
           allowPrivilegeEscalation: false
           readOnlyRootFilesystem: true
     test:
@@ -307,20 +304,19 @@ dependencies:
       jobs:
         - grafana-db-init
         - grafana-db-session-sync
-        - grafana-set-admin-user
         - grafana-run-migrator
       services:
         - endpoint: internal
           service: oslo_db
     set_admin_user:
-      jobs:
-        - grafana-db-init
       services:
         - endpoint: internal
           service: oslo_db
+        - endpoint: internal
+          service: grafana
     run_migrator:
       jobs:
-        - grafana-set-admin-user
+        - grafana-db-init
       services:
         - endpoint: internal
           service: oslo_db

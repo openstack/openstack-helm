@@ -96,9 +96,12 @@ spec:
 {{ tuple $envAll "grafana" | include "helm-toolkit.snippets.image" | indent 10 }}
 {{ tuple $envAll $envAll.Values.pod.resources.grafana | include "helm-toolkit.snippets.kubernetes_resources" | indent 10 }}
 {{ dict "envAll" $envAll "application" "dashboard" "container" "grafana" | include "helm-toolkit.snippets.kubernetes_container_security_context" | indent 10 }}
+          # The official image has no bash.
           command:
-            - /tmp/grafana.sh
-            - start
+            - /usr/share/grafana/bin/grafana
+            - server
+            - -homepath=/usr/share/grafana
+            - -config=/etc/grafana/grafana.ini
           ports:
             - name: dashboard
               containerPort: {{ tuple "grafana" "internal" "grafana" . | include "helm-toolkit.endpoints.endpoint_port_lookup" }}
@@ -166,10 +169,6 @@ spec:
               mountPath: {{ .Values.conf.grafana.paths.alerting }}
             - name: pod-csv-grafana
               mountPath: {{ .Values.conf.grafana.paths.csv }}
-            - name: grafana-bin
-              mountPath: /tmp/grafana.sh
-              subPath: grafana.sh
-              readOnly: true
             - name: grafana-etc
               mountPath: {{ .Values.conf.grafana.paths.provisioning }}/dashboards/dashboards.yaml
               subPath: dashboards.yaml
@@ -213,10 +212,6 @@ spec:
           emptyDir: {}
         - name: pod-pdf-grafana
           emptyDir: {}
-        - name: grafana-bin
-          configMap:
-            name: grafana-bin
-            defaultMode: 0555
         - name: grafana-etc
           secret:
             secretName: grafana-etc

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/sh
 {{/*
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -13,19 +13,35 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */}}
 
-echo "Attempting to update Grafana admin user password"
-output="$(grafana cli --homepath "/usr/share/grafana" --config /etc/grafana/grafana.ini admin reset-admin-password "${GF_SECURITY_ADMIN_PASSWORD}" 2>&1)"
-rc=$?
-echo "${output}"
+# Grafana 13.3+ rejects reusing the password, so reset only on a failed login.
 
-# grafana cli exits 0 on some failures, so judge by its output.
-if [ "${rc}" -eq 0 ] && grep -q "Admin password changed successfully" <<< "${output}"; then
+# Prints the login HTTP status (000 if unreachable).
+probe_admin_password () {
+  printf 'Authorization: Basic %s\n' \
+    "$(printf '%s:%s' "${GF_SECURITY_ADMIN_USER}" "${GF_SECURITY_ADMIN_PASSWORD}" | base64 | tr -d '\n')" |
+    curl --silent --output /dev/null --write-out '%{http_code}' --header @- \
+      "${GRAFANA_URI%/}/api/user"
+}
+
+code="$(probe_admin_password)"
+if [ "${code}" = "200" ]; then
+  echo "The Grafana admin password is already correct, skipping update."
   exit 0
 fi
-# Expected before grafana first starts; printed before a listing that may fail.
-if grep -q "Admin user cannot be found" <<< "${output}"; then
-  echo "The Grafana admin user does not exist yet, so no need to update password"
-  exit 0
+if [ "${code}" != "401" ]; then
+  echo "ERROR: the password probe got HTTP ${code} from ${GRAFANA_URI}" >&2
+  exit 1
 fi
-echo "ERROR: the Grafana admin password was NOT updated (exit status ${rc})" >&2
-exit 1
+
+echo "Updating the Grafana admin password"
+printf '%s\n' "${GF_SECURITY_ADMIN_PASSWORD}" |
+  grafana cli --homepath /usr/share/grafana --config /etc/grafana/grafana.ini \
+    admin reset-admin-password --password-from-stdin
+
+# grafana cli exits 0 on errors, so verify.
+code="$(probe_admin_password)"
+if [ "${code}" != "200" ]; then
+  echo "ERROR: the Grafana admin password was NOT updated (HTTP ${code} after the reset)" >&2
+  exit 1
+fi
+echo "The Grafana admin password is updated."
