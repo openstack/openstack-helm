@@ -20,7 +20,7 @@ export HOME=/tmp
 cd /tmp/images
 
 {{ range .Values.bootstrap.structured.images }}
-openstack image show {{ .name  | quote }} || \
+openstack image list --name {{ .name | quote }} -f value -c ID | grep -q . || \
   { curl --fail -sSL -O {{ .source_url }}{{ .image_file }}; \
   openstack image create {{ .name | quote }} \
   {{ if .id -}} --id {{ .id }} {{ end -}} \
