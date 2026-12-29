@@ -120,15 +120,16 @@ The snippet format must have comments that start with ``#``.
 ``Connection`` resources render the connection as a bare URI instead, which
 is read into an environment variable and cannot carry the line: those of
 grafana, powerdns and skyline, and the cell0 database of nova. Of these, only
-the grafana deployment reads one in a long running workload; it gets the
-revision as an annotation of its pod template instead, so it still rolls,
-but does not wait. Its new pod can start on the old URI while the account
-still takes the old password, and is denied new connections once the
-controller alters the account. So the grafana container gets a liveness
-probe on ``/api/health``, which fails while grafana cannot reach its
-database. The kubelet restarts the container, and resolves an environment
-variable from a secret each time it creates the container, so the restarted
-container gets the new URI. The others are read only by jobs.
+the grafana deployment reads one in a long running workload. It gets no
+marker, but a liveness probe. ``ALTER USER`` does not end the sessions that
+are already open, so after a rotation grafana keeps working on its open
+connections, and ``/api/health``, which fails only while grafana cannot reach
+its database, keeps passing. So the probe also compares ``GF_DATABASE_URL``
+with the same key of the ``Connection`` secret, mounted as a volume, which
+the kubelet updates when the secret changes. Once the controller writes the
+new URI, the probe fails and the kubelet restarts the container. It resolves
+an environment variable from a secret each time it creates the container, so
+the restarted container gets the new URI. The others are read only by jobs.
 
 Jobs and cron jobs do not wait either. Their pods do not outlive one run, a
 job retries in a new pod that mounts the current snippet, and a cron job's
@@ -256,30 +257,35 @@ Scope
   render the marker line and add the file dependency and the snippet mount to
   the init container of a workload, so that each chart needs a line per
   ``Connection`` and per workload.
-* Every chart whose long running workloads read a ``Connection`` snippet, in
-  one change, the one above. Each renders the marker line, the file
-  dependency of those workloads, or for grafana the annotation, and, with the
-  upstream API group, the ``k8s.mariadb.com/watch`` label of its password
-  secrets, all only while its value ``mariadb_db.credentials_marker`` is
-  true, which is the default, with ``mariadb_db.credentials_revision`` as the
-  marker. Every chart uses these names for the values.
+* Every chart whose long running workloads read a ``Connection`` snippet,
+  except grafana, in one change, the one above. Each renders the marker line,
+  the file dependency of those workloads and, with the upstream API group,
+  the ``k8s.mariadb.com/watch`` label of its password secrets, all only while
+  its value ``mariadb_db.credentials_marker`` is true, with
+  ``mariadb_db.credentials_revision`` as the marker. The value is false by
+  default, see below. Every chart uses these names for the values.
 * powerdns, in the same change: the hash of its configuration secret in the
   pod template of its deployment.
-* grafana, in the same change: a liveness probe on ``/api/health``.
+* grafana, in the same change: a liveness probe on ``/api/health`` that, with
+  a ``Connection``, also compares ``GF_DATABASE_URL`` with the mounted
+  secret.
 
 Backward compatibility
 ----------------------
 
 A chart renders the marker and the file dependency only when its database
-connection comes from a ``Connection`` and ``mariadb_db.credentials_marker``
-is true, the default. The first upgrade to such a chart rolls the workload
-once, as its pod template gains the marker. An entrypoint image without the new
+connection comes from a ``Connection`` and ``mariadb_db.credentials_marker`` is
+true. The value is false by default, so the charts render as before: a new
+value keeps the current behaviour, and turning the marker on asks the deployer
+to upgrade the mariadb chart first and to rotate a password secret managed
+outside the chart in the order above. Turning it on rolls the workload once, as
+its pod template gains the marker. An entrypoint image without the new
 dependency ignores ``DEPENDENCY_FILE``, so a chart that sets it keeps working
 as today, without the wait. The controllers render the line like the rest of
 the format. A db controller of the mariadb chart without the change above
 renders it too, but can write the new marker with the old password. So the
-mariadb chart, with its db controller, is upgraded first, before any chart
-that renders the marker.
+mariadb chart, with its db controller, is upgraded first, before any chart that
+renders the marker.
 
 The snippet gains the comment line, which the services ignore.
 
@@ -287,16 +293,17 @@ The powerdns deployment gains the hash of its configuration secret, so it
 rolls once on the first upgrade, whatever ``mariadb_db.credentials_marker``
 says.
 
-The grafana container gains its liveness probe whatever
-``mariadb_db.credentials_marker`` says. It also restarts grafana when its
-database is down for longer than the probe allows.
+The grafana container gains its liveness probe and, with a ``Connection``, the
+volume of its secret. The probe also restarts grafana when its database is
+down for longer than the probe allows, and after any change of the secret,
+also one made outside the chart.
 
-Setting ``mariadb_db.credentials_marker`` to false renders the chart as before:
-no marker line, no file dependency, no annotation and no watch label, so a
-rotation does not restart the workload either. It is meant for a deployment
-that changes the rendered ``Connection`` on its way to the cluster, for example
-with a post-renderer, and drops the marker line, which would otherwise leave
-the init container waiting for it. Changing the value rolls the workload once.
+With ``mariadb_db.credentials_marker`` false, the chart renders no marker
+line, no file dependency and no watch label, so a rotation does not restart
+the workload either. It stays false also for a deployment that changes the
+rendered ``Connection`` on its way to the cluster, for example with a
+post-renderer, and drops the marker line, which would otherwise leave the
+init container waiting for it. Changing the value rolls the workload once.
 
 Security Impact
 ---------------
@@ -410,7 +417,8 @@ Testing
 =======
 
 The CRD jobs, with the db controller of the mariadb chart and with the
-upstream mariadb-operator, rotate the database password and raise
+upstream mariadb-operator, turn on ``mariadb_db.credentials_marker`` of
+keystone, then rotate the database password and raise
 ``mariadb_db.credentials_revision`` through ``helm upgrade``: the upgrade
 succeeds, the API deployment rolls, and keystone issues tokens. A second
 upgrade with unchanged values must leave the pod template, and so the API
@@ -419,11 +427,12 @@ pods, unchanged.
 Documentation Impact
 ====================
 
-How a database password is rotated, in the database documentation. The
-mariadb chart is upgraded first. A password that the chart renders is
-rotated with a new ``mariadb_db.credentials_revision`` in the same upgrade.
-A password secret managed outside the chart is rotated first, and the chart
-is upgraded with a new revision right after.
+How a database password is rotated, in the database documentation. The mariadb
+chart is upgraded first, then ``mariadb_db.credentials_marker`` is turned on in
+the charts. A password that the chart renders is rotated with a new
+``mariadb_db.credentials_revision`` in the same upgrade. A password secret
+managed outside the chart is rotated first, and the chart is upgraded with a
+new revision right after.
 
 References
 ==========
