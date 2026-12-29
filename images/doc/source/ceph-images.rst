@@ -12,10 +12,10 @@ Ceph Config Helper
 
    docker build -f ceph-config-helper/Dockerfile.ubuntu \
      --build-arg FROM=quay.io/airshipit/ubuntu:noble \
-     --build-arg CEPH_REPO=https://mirror.mirantis.com/acicd/ceph-20.2.x/noble/ \
-     --build-arg CEPH_KEY=https://mirror.mirantis.com/acicd/ceph-20.2.x/noble/release.asc \
+     --build-arg CEPH_REPO=https://download.ceph.com/debian-tentacle \
+     --build-arg CEPH_KEY=https://download.ceph.com/keys/release.asc \
      --build-arg CEPH_RELEASE=tentacle \
-     --build-arg CEPH_RELEASE_TAG='20.2.4-1+mirantis1' \
+     --build-arg CEPH_RELEASE_TAG='20.2.6-1noble' \
      -t quay.io/airshipit/ceph-config-helper:local \
      ceph-config-helper
 
@@ -26,10 +26,10 @@ Ceph Daemon
 
    docker build -f ceph-daemon/Dockerfile.ubuntu \
      --build-arg FROM=quay.io/airshipit/ubuntu:noble \
-     --build-arg CEPH_REPO=https://mirror.mirantis.com/acicd/ceph-20.2.x/noble/ \
-     --build-arg CEPH_KEY=https://mirror.mirantis.com/acicd/ceph-20.2.x/noble/release.asc \
+     --build-arg CEPH_REPO=https://download.ceph.com/debian-tentacle \
+     --build-arg CEPH_KEY=https://download.ceph.com/keys/release.asc \
      --build-arg CEPH_RELEASE=tentacle \
-     --build-arg CEPH_RELEASE_TAG='20.2.4-1+mirantis1' \
+     --build-arg CEPH_RELEASE_TAG='20.2.6-1noble' \
      -t quay.io/airshipit/ceph-daemon:local \
      ceph-daemon
 
@@ -40,9 +40,9 @@ Ceph Utility
 
    docker build -f ceph-utility/Dockerfile.ubuntu \
      --build-arg FROM=quay.io/airshipit/ubuntu:noble \
-     --build-arg CEPH_REPO=https://mirror.mirantis.com/acicd/ceph-20.2.x/noble/ \
-     --build-arg CEPH_KEY=https://mirror.mirantis.com/acicd/ceph-20.2.x/noble/release.asc \
+     --build-arg CEPH_REPO=https://download.ceph.com/debian-tentacle \
+     --build-arg CEPH_KEY=https://download.ceph.com/keys/release.asc \
      --build-arg CEPH_RELEASE=tentacle \
-     --build-arg CEPH_RELEASE_TAG='20.2.4-1+mirantis1' \
+     --build-arg CEPH_RELEASE_TAG='20.2.6-1noble' \
      -t quay.io/airshipit/ceph-utility:local \
      ceph-utility
