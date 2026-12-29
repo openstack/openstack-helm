@@ -143,6 +143,43 @@ spec:
 {{- end }}
 
 {{- /*
+The notification agent consumes the notifications of other services from
+their own vhosts, and secret-etc.yaml builds those URLs with this chart's
+account when this manifest is enabled. So the account is granted the vhosts in
+endpoints.oslo_messaging.notification_vhosts too, and the RabbitMQ
+administrative credentials are not needed for them. The agent declares its
+queues and binds them to the exchanges of each service, which takes configure
+and write as well as read, so the patterns are those of its own vhost. The
+vhosts belong to other charts: a Permission stays not Ready until its vhost
+exists, and no workload of this chart waits for one.
+*/}}
+{{- range $notificationVhost := .Values.endpoints.oslo_messaging.notification_vhosts }}
+{{- if ne $notificationVhost $vhost }}
+---
+apiVersion: {{ $apiVersion }}
+kind: Permission
+metadata:
+  {{- /* A vhost name need not be a valid Kubernetes object name. */}}
+  name: {{ printf "ceilometer-%s" (regexReplaceAll "[^a-z0-9-]+" (lower $notificationVhost) "-" | trimAll "-") | quote }}
+  labels:
+{{ tuple $envAll "ceilometer" "rabbitmq-permission" | include "helm-toolkit.snippets.kubernetes_metadata_labels" | indent 4 }}
+spec:
+  rabbitmqClusterReference:
+    name: {{ $cluster | quote }}
+  vhost: {{ $notificationVhost | quote }}
+  userReference:
+    name: ceilometer
+  permissions:
+    configure: ".*"
+    write: ".*"
+    read: ".*"
+{{- if $osh }}
+  deletionPolicy: retain
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- /*
 The policies this chart declares in conf.rabbitmq, which the rabbit-init job
 handed to "rabbitmqadmin import" as one opaque document. One Policy resource
 each instead, so an entry that fails is attributable and carries its own status.
