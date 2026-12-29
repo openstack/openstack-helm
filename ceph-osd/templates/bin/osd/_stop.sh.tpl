@@ -31,5 +31,3 @@ if [ "x${STORAGE_TYPE%-*}" == "xblock" ]; then
     umount "$(findmnt -S "${OSD_DEVICE}1" | tail -n +2 | awk '{ print $1 }')"
   fi
 fi
-
-fi
