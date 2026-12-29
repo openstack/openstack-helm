@@ -31,12 +31,15 @@ fi
 if [[ -n "$(find /var/lib/ceph/osd -type d  -empty ! -name "lost+found")" ]]; then
   echo "Creating osd"
   UUID=$(uuidgen)
+  # No tracing while the key is handled.
+  set +x
   OSD_SECRET=$(ceph-authtool \
 {{- with .Values.conf.keyring.osd.key_type }}
     --key-type="{{ . }}" \
 {{- end }}
     --gen-print-key)
   OSD_ID=$(echo "{\"cephx_secret\": \"${OSD_SECRET}\"}" | ceph osd new ${UUID} -i - -n client.bootstrap-osd -k "$OSD_BOOTSTRAP_KEYRING")
+  set -x
 
   # test that the OSD_ID is an integer
   if [[ "$OSD_ID" =~ ^-?[0-9]+$ ]]; then
@@ -62,7 +65,9 @@ if [[ -n "$(find /var/lib/ceph/osd -type d  -empty ! -name "lost+found")" ]]; th
   mkdir -p "${OSD_PATH}"
   echo "created folder ${OSD_PATH}"
   # write the secret to the osd keyring file
-  ceph-authtool --create-keyring ${OSD_PATH%/}/keyring --name osd.${OSD_ID} --add-key ${OSD_SECRET}
+  set +x
+  ceph-authtool --create-keyring ${OSD_PATH%/}/keyring --name osd.${OSD_ID} --add-key ${OSD_SECRET} > /dev/null
+  set -x
   chown -R "${CHOWN_OPT[@]}" ceph. "${OSD_PATH}"
   OSD_KEYRING="${OSD_PATH%/}/keyring"
   # init data directory

@@ -40,6 +40,8 @@ EXISTING_ADMIN_SECRET=$(kubectl --namespace "${DEPLOYMENT_NAMESPACE}" get secret
   "${CEPH_KEYRING_ADMIN_NAME}" --ignore-not-found -o name)
 if [[ -n "${EXISTING_ADMIN_SECRET}" ]]; then
   secret_data_key="${CEPH_KEYRING_NAME//./\\.}"
+  # No tracing while the admin keyring is handled.
+  set +x
   CEPH_CLIENT_KEYRING=$(kubectl --namespace "${DEPLOYMENT_NAMESPACE}" get secret \
     "${CEPH_KEYRING_ADMIN_NAME}" -o "jsonpath={.data.${secret_data_key}}")
   if [[ -z "${CEPH_CLIENT_KEYRING}" ]]; then
@@ -62,11 +64,16 @@ if [[ -n "${EXISTING_ADMIN_SECRET}" ]]; then
     echo "ERROR- existing admin keyring is invalid; refusing to replace it" >&2
     exit 1
   fi
+  set -x
   rm -f "${existing_keyring}"
 fi
 
+# No tracing from here on, except for the pod lookup: the admin key is handled.
+set +x
 if [[ -z "${CEPH_CLIENT_KEY}" ]]; then
+  set -x
   ROOK_CEPH_TOOLS_POD=$(kubectl -n ${DEPLOYMENT_NAMESPACE} get pods --no-headers | awk '/rook-ceph-tools/{print $1}')
+  set +x
   if [[ -n "${ROOK_CEPH_TOOLS_POD}" ]]; then
     CEPH_AUTH_KEY_NAME=$(echo "${CEPH_KEYRING_NAME}" | awk -F. '{print $2 "." $3}')
     CEPH_CLIENT_KEY=$(kubectl -n ${DEPLOYMENT_NAMESPACE} exec ${ROOK_CEPH_TOOLS_POD} -- ceph auth ls | grep -A1 "${CEPH_AUTH_KEY_NAME}" | awk '/key:/{print $2}')

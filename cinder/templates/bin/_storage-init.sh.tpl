@@ -40,7 +40,7 @@ if [ "x$STORAGE_BACKEND" == "xcinder.volume.drivers.rbd.RBDDriver" ]; then
   }
   ensure_pool ${RBD_POOL_NAME} ${RBD_POOL_CHUNK_SIZE} ${RBD_POOL_APP_NAME}
 
-  if USERINFO=$(ceph auth get client.${RBD_POOL_USER}); then
+  if ceph auth get client.${RBD_POOL_USER} > /dev/null; then
     echo "Cephx user client.${RBD_POOL_USER} already exist."
     echo "Update its cephx caps"
     ceph auth caps client.${RBD_POOL_USER} \
@@ -55,6 +55,8 @@ if [ "x$STORAGE_BACKEND" == "xcinder.volume.drivers.rbd.RBDDriver" ]; then
       -o ${KEYRING}
   fi
 
+  # No tracing while the key is handled.
+  set +x
   ENCODED_KEYRING=$(sed -n 's/^[[:blank:]]*key[[:blank:]]\+=[[:blank:]]\(.*\)/\1/p' ${KEYRING} | base64 -w0)
   cat > ${SECRET} <<EOF
 apiVersion: v1
@@ -65,6 +67,7 @@ type: kubernetes.io/rbd
 data:
   key: $( echo ${ENCODED_KEYRING} )
 EOF
+  set -x
   kubectl apply --namespace ${NAMESPACE} -f ${SECRET}
 
 fi

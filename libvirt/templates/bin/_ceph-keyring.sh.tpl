@@ -32,7 +32,7 @@ if ! [ "x${CEPH_CINDER_USER}" == "xadmin" ]; then
   # the user. If the cephx user does not exist make sure the caps are set
   # according to best practices
   #
-  if USERINFO=$(ceph auth get client.${CEPH_CINDER_USER}); then
+  if ceph auth get client.${CEPH_CINDER_USER} > /dev/null; then
     echo "Cephx user client.${CEPH_CINDER_USER} already exist"
     echo "Update user client.${CEPH_CINDER_USER} caps"
     ceph auth caps client.${CEPH_CINDER_USER} \

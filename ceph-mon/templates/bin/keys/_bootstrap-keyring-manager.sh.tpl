@@ -74,6 +74,8 @@ existing_secret=$(kubectl --namespace "${DEPLOYMENT_NAMESPACE}" get secret \
   "${KUBE_SECRET_NAME}" --ignore-not-found -o name)
 if [[ -n "${existing_secret}" ]]; then
   secret_data_key="${CEPH_KEYRING_NAME//./\\.}"
+  # No tracing while the keyring is handled.
+  set +x
   existing_value=$(kubectl --namespace "${DEPLOYMENT_NAMESPACE}" get secret \
     "${KUBE_SECRET_NAME}" -o "jsonpath={.data.${secret_data_key}}")
   if [[ -z "${existing_value}" ]]; then
@@ -86,6 +88,7 @@ if [[ -n "${existing_secret}" ]]; then
     echo "ERROR- unable to decode the existing keyring; refusing to replace it" >&2
     exit 1
   fi
+  set -x
   if [[ -n "$(tail -c 1 "${existing_keyring}")" ]]; then
     printf '\n' >> "${existing_keyring}"
   fi
@@ -99,6 +102,7 @@ if [[ -n "${existing_secret}" ]]; then
 fi
 
 #create_kube_key <ceph_key> <ceph_keyring_name> <ceph_keyring_template> <kube_secret_name>
+set +x
 create_kube_key $(ceph_gen_key) ${CEPH_KEYRING_NAME} ${CEPH_KEYRING_TEMPLATE} ${KUBE_SECRET_NAME}
 
 {{ else }}

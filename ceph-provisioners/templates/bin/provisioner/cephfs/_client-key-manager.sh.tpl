@@ -17,9 +17,12 @@ limitations under the License.
 set -ex
 {{- $envAll := . }}
 
+# No tracing while the admin key is handled.
+set +x
 CEPH_CEPHFS_KEY=$(kubectl get secret ${PVC_CEPH_CEPHFS_STORAGECLASS_ADMIN_SECRET_NAME} \
     --namespace=${PVC_CEPH_CEPHFS_STORAGECLASS_DEPLOYED_NAMESPACE} \
     -o json )
+set -x
 
 ceph_activate_namespace() {
   kube_namespace=$1
@@ -42,6 +45,7 @@ EOF
 }
 
 if ! kubectl get --namespace ${DEPLOYMENT_NAMESPACE} secrets ${PVC_CEPH_CEPHFS_STORAGECLASS_USER_SECRET_NAME}; then
+  set +x
   ceph_activate_namespace \
     ${DEPLOYMENT_NAMESPACE} \
     "kubernetes.io/cephfs" \
