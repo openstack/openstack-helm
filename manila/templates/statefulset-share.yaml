@@ -12,8 +12,12 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */}}
 
-{{- if .Values.manifests.statefulset_share }}
-{{- $envAll := . }}
+{{- define "manila.share.statefulset" }}
+{{- $instance := index . 0 }}
+{{- $serviceAccountName := index . 1 }}
+{{- $hashes := index . 2 }}
+{{- $envAll := index . 3 }}
+{{- with $envAll }}
 
 {{- $mounts_manila_share := .Values.pod.mounts.manila_share.manila_share }}
 {{- $mounts_manila_share_init := .Values.pod.mounts.manila_share.init_container }}
@@ -21,37 +25,38 @@ limitations under the License.
 {{- if .Values.manifests.mariadb_db }}
 {{- $etcSources = append $etcSources (dict "secret" (dict "name" "manila-db-conn")) }}
 {{- end }}
-
-{{- $serviceAccountName := "manila-share" }}
-{{ tuple $envAll "share" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
-
-{{- $enabledBackends := default "" .Values.conf.manila.DEFAULT.enabled_share_backends }}
-{{- $isCephfsEnabled := (contains "cephfs" $enabledBackends) }}
+{{- if $instance.backend }}
+{{- $etcSources = append $etcSources (dict "secret" (dict "name" $instance.secretName)) }}
+{{- end }}
+{{- $labels := tuple $envAll $instance | include "manila.share.labels" }}
 ---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: manila-share
+  name: {{ $instance.name }}
   annotations:
     {{ tuple $envAll | include "helm-toolkit.snippets.release_uuid" }}
   labels:
-{{ tuple $envAll "manila" "share" | include "helm-toolkit.snippets.kubernetes_metadata_labels" | indent 4 }}
+{{ $labels | indent 4 }}
 spec:
   serviceName: manila-share
   replicas: {{ .Values.pod.replicas.share }}
   selector:
     matchLabels:
-{{ tuple $envAll "manila" "share" | include "helm-toolkit.snippets.kubernetes_metadata_labels" | indent 6 }}
+{{ $labels | indent 6 }}
   podManagementPolicy: Parallel
 {{ tuple $envAll | include "helm-toolkit.snippets.kubernetes_upgrades_statefulset" | indent 2 }}
   template:
     metadata:
       labels:
-{{ tuple $envAll "manila" "share" | include "helm-toolkit.snippets.kubernetes_metadata_labels" | indent 8 }}
+{{ $labels | indent 8 }}
       annotations:
 {{ tuple $envAll | include "helm-toolkit.snippets.release_uuid" | indent 8 }}
-        configmap-bin-hash: {{ tuple "configmap-bin.yaml" . | include "helm-toolkit.utils.hash" }}
-        secret-etc-hash: {{ tuple "secret-etc.yaml" . | include "helm-toolkit.utils.hash" }}
+        configmap-bin-hash: {{ $hashes.bin }}
+        secret-etc-hash: {{ $hashes.etc }}
+{{- if $instance.config }}
+        secret-backend-hash: {{ $instance.config | sha256sum | quote }}
+{{- end }}
 {{ tuple "manila_share" . | include "helm-toolkit.snippets.custom_pod_annotations" | indent 8 }}
     spec:
 {{ dict "envAll" $envAll "application" "manila" | include "helm-toolkit.snippets.kubernetes_pod_security_context" | indent 6 }}
@@ -86,7 +91,7 @@ spec:
             - name: pod-shared
               mountPath: /tmp/pod-shared
 {{ if $mounts_manila_share.volumeMounts }}{{ toYaml $mounts_manila_share.volumeMounts | indent 12 }}{{ end }}
-        {{ if $isCephfsEnabled }}
+        {{ if $instance.cephfs }}
         - name: ceph-keyring-placement
 {{ tuple $envAll "manila_share" | include "helm-toolkit.snippets.image" | indent 10 }}
 {{ tuple $envAll $envAll.Values.pod.resources.share | include "helm-toolkit.snippets.kubernetes_resources" | indent 10 }}
@@ -190,7 +195,7 @@ spec:
               mountPath: /tmp/manila-share.sh
               subPath: manila-share.sh
               readOnly: true
-{{- if $isCephfsEnabled }}
+{{- if $instance.cephfs }}
             - name: etcceph
               mountPath: /etc/ceph
             - name: ceph-etc
@@ -240,7 +245,7 @@ spec:
           configMap:
             name: manila-bin
             defaultMode: 0555
-{{- if $isCephfsEnabled }}
+{{- if $instance.cephfs }}
         - name: etcceph
           emptyDir: {}
         - name: ceph-etc
@@ -255,6 +260,18 @@ spec:
 {{- dict "enabled" (or $envAll.Values.tls.oslo_db $envAll.Values.tls.oslo_messaging) "name" "client-certs" "secretName" $envAll.Values.secrets.tls.client.manila | include "helm-toolkit.snippets.tls_volume" | indent 8 }}
 
 {{ if $mounts_manila_share.volumes }}{{ toYaml $mounts_manila_share.volumes | indent 8 }}{{ end }}
+{{- end }}
+{{- end }}
+
+{{- if .Values.manifests.statefulset_share }}
+{{- $serviceAccountName := "manila-share" }}
+{{ tuple . "share" $serviceAccountName | include "helm-toolkit.snippets.kubernetes_pod_rbac_serviceaccount" }}
+{{- $binHash := tuple "configmap-bin.yaml" . | include "helm-toolkit.utils.hash" }}
+{{- $etcHash := tuple "secret-etc.yaml" . | include "helm-toolkit.utils.hash" }}
+{{- $hashes := dict "bin" $binHash "etc" $etcHash }}
+{{- range $instance := include "manila.share.instances" . | fromYaml }}
+{{- list $instance $serviceAccountName $hashes $ | include "manila.share.statefulset" }}
+{{- end }}
 {{- end }}
 
 {{- /*
