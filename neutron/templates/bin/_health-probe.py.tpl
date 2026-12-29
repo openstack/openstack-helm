@@ -298,7 +298,7 @@ def test_socket_liveness():
         if se.strerror:
             sys.stderr.write(msg + se.strerror)
         else:
-            sys.stderr.write(msg + getattr(se, "message"))
+            sys.stderr.write(msg + getattr(se, "message", str(se)))
         sys.exit(1)  # return failure
     except Exception as ex:
         message = getattr(ex, "message", str(ex))
