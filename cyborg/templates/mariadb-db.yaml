@@ -66,6 +66,13 @@ metadata:
   name: {{ $passwordSecret.name }}
   labels:
 {{ tuple $envAll "cyborg" "db-password" | include "helm-toolkit.snippets.kubernetes_metadata_labels" | indent 4 }}
+{{- if and (not $osh) .Values.mariadb_db.credentials_marker }}
+    {{- /* The upstream operator alters the account at once only for a
+    password secret with this label, and otherwise on its next periodic
+    reconciliation, long after it rewrote the snippet. See
+    doc/source/specs/2027.1/credentials_rotation.rst. */}}
+    k8s.mariadb.com/watch: ""
+{{- end }}
 type: Opaque
 data:
   {{ $passwordSecret.key }}: {{ $auth.password | b64enc }}
@@ -166,6 +173,9 @@ spec:
     spec.params because ssl_verify_cert takes no value and a string map would
     emit a trailing equals sign. */}}
     format: |
+{{- with include "helm-toolkit.snippets.mariadb_db_credentials_line" $envAll }}
+      {{ . }}
+{{- end }}
       [database]
       connection = {{ .Values.endpoints.oslo_db.scheme }}://{{ `{{ .Username }}` }}:{{ if $osh }}{{ `{{ .PasswordEncoded }}` }}{{ else }}{{ `{{ .Password }}` }}{{ end }}@{{ `{{ .Host }}` }}:{{ `{{ .Port }}` }}/{{ `{{ .Database }}` }}?charset=utf8
   healthCheck:

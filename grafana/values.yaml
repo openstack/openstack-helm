@@ -104,6 +104,21 @@ pod:
         default: kubernetes.io/hostname
       weight:
         default: 10
+  probes:
+    dashboard:
+      grafana:
+        # -- Restart grafana when /api/health fails, which it does while
+        ## grafana cannot reach its database. With manifests.mariadb_db the
+        ## probe also fails when the grafana-db-conn secret no longer matches
+        ## GF_DATABASE_URL, as after a password rotation; the restarted
+        ## container gets the new connection URI.
+        liveness:
+          enabled: true
+          params:
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
   mounts:
     grafana:
       init_container: null
