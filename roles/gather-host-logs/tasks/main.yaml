@@ -42,6 +42,24 @@
     executable: /bin/bash
   ignore_errors: True
 
+# The legacy ceph-provisioners StorageClass maps volumes with rbd-nbd, which
+# runs inside the csi-rbdplugin container: when it exits, I/O on the mapped
+# device hangs. Its log stays in the container's /var/log/ceph, which is not
+# on the host, and the kernel log shows how the nbd device lost it.
+- name: "Get the kernel log and the rbd-nbd logs for each host"
+  become: yes
+  shell: |-
+          set -x
+          dmesg -T > {{ logs_dir }}/system/dmesg.txt
+          mkdir -p {{ logs_dir }}/system/rbd-nbd
+          for PID in $(pgrep -x cephcsi); do
+            cp /proc/${PID}/root/var/log/ceph/rbd-nbd-*.log {{ logs_dir }}/system/rbd-nbd/
+          done
+  args:
+    executable: /bin/bash
+  when: ceph_legacy_charts | default(false) | bool
+  ignore_errors: True
+
 - name: "Downloads logs to executor"
   synchronize:
     src: "{{ logs_dir }}/system"

@@ -29,6 +29,13 @@
 #   vars:
 #     cinder_enabled: false
 #
+# A job can deploy Ceph with the legacy charts (ceph-mon, ceph-osd,
+# ceph-client, ceph-provisioners) instead of Rook:
+#   vars:
+#     ceph_legacy_charts: true
+# Only the Rook operator is installed then, and only with ceph-crd.yaml, so
+# that it reconciles the Ceph resources the charts render.
+#
 # Usage in zuul.d job definition:
 #   run:
 #     - playbooks/deploy-env.yaml
@@ -64,13 +71,59 @@
     - name: Deploy Ceph Rook
       include_role:
         name: deploy-ceph
-      when: cinder_enabled | default(true)
+      when:
+        - cinder_enabled | default(true)
+        - not (ceph_legacy_charts | default(false))
 
     - name: Deploy Ceph adapter Rook
       include_role:
         name: deploy-charts
         tasks_from: ceph-adapter-rook
-      when: cinder_enabled | default(true)
+      when:
+        - cinder_enabled | default(true)
+        - not (ceph_legacy_charts | default(false))
+
+    - name: Deploy Ceph with the legacy charts
+      include_role:
+        name: deploy-ceph
+        tasks_from: legacy
+      when:
+        - cinder_enabled | default(true)
+        - ceph_legacy_charts | default(false)
+
+    - name: Give the OpenStack namespace access to the legacy Ceph cluster
+      include_role:
+        name: deploy-charts
+        tasks_from: ceph-ns-activate
+      when:
+        - cinder_enabled | default(true)
+        - ceph_legacy_charts | default(false)
+
+    # The Rook operator without a Rook cluster: it reconciles the Ceph
+    # resources the charts render, through the external CephCluster below.
+    - name: Deploy the Rook operator for the legacy Ceph cluster
+      include_role:
+        name: deploy-ceph
+        tasks_from: operator
+      when:
+        - cinder_enabled | default(true)
+        - ceph_legacy_charts | default(false)
+        - "'ceph-crd.yaml' in (osh_values_overrides | default([]))"
+
+    # With ceph-crd.yaml the charts render Rook's CephBlockPool and CephClient
+    # resources in their own namespace, which Rook reconciles only in the
+    # namespace of a CephCluster. An external CephCluster there connects Rook
+    # to the cluster above, whether Rook or the legacy charts deployed it.
+    - name: Connect Rook to Ceph from the OpenStack namespace
+      include_role:
+        name: deploy-ceph
+        tasks_from: external
+      vars:
+        ceph_external_namespace: "{{ osh_namespace | default('osh') }}"
+        ceph_external_source: "{{ (ceph_legacy_charts | default(false) | bool) | ternary('legacy', 'rook') }}"
+      when:
+        - cinder_enabled | default(true)
+        - "'ceph-crd.yaml' in (osh_values_overrides | default([]))"
 
     # Skipped when the broker is provided by the upstream RabbitMQ operators
     # instead, which playbooks/deploy-rabbitmq-operator.yaml has already set up.
@@ -236,6 +289,17 @@
       include_role:
         name: deploy-charts
         tasks_from: force-cronjob-run
+
+    # Self-skipping: exits 0 when the charts render no Ceph resources, which is
+    # every job that still creates pools and users in the storage-init jobs.
+    - name: Verify the Ceph custom resources reconciled
+      include_role:
+        name: deploy-charts
+        tasks_from: _script
+      vars:
+        osh_script: verify-ceph-resources.sh
+        osh_script_args: "{{ osh_namespace | default('osh') }}"
+      when: cinder_enabled | default(true)
 
     # Self-skipping: exits 0 when no topology resources exist, which is a job
     # that turns manifests.rabbitmq_topology off and provisions messaging with

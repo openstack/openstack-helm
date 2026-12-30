@@ -1,0 +1,167 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Connects Rook to the Ceph cluster deployed by main.yaml from a second
+# namespace, ceph_external_namespace, through an external CephCluster.
+#
+# Rook reconciles CephBlockPool and CephClient resources only in the namespace
+# of a CephCluster, and writes the key of a CephClient there. The OpenStack
+# charts render those resources in their own namespace
+# (manifests.ceph_resources), so that namespace needs a CephCluster of its own
+# for Rook to reconcile them and for the services to mount the keys directly.
+#
+# The external CephCluster is given the administrative key (Rook's "admin
+# privileges" mode), which is what lets Rook create pools and users through it.
+# ceph_external_source says where the fsid, the key and the monitor list come
+# from: "rook" copies them from the Rook cluster that main.yaml deploys, and
+# "legacy" reads them with the ceph CLI in a ceph-mon pod of the cluster that
+# legacy.yaml deploys. Only the Rook operator (operator.yaml) has to run in the
+# second case.
+---
+- name: Import the provider cluster into {{ ceph_external_namespace }}
+  shell: |
+    set -eo pipefail
+    src={{ ceph_cluster_namespace }}
+    dst={{ ceph_external_namespace }}
+    kubectl get namespace "${dst}" > /dev/null 2>&1 || kubectl create namespace "${dst}"
+
+    if [ "{{ ceph_external_source }}" == "legacy" ]; then
+      mon_pod=$(kubectl -n "${src}" get pods -l application=ceph,component=mon \
+        --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')
+      ceph() {
+        kubectl -n "${src}" exec "${mon_pod}" -c ceph-mon -- ceph "$@"
+      }
+      fsid=$(ceph fsid)
+      username=client.admin
+      key=$(ceph auth get-key client.admin)
+      # The format Rook expects, name=ip:port for every monitor. The msgr1
+      # address is the one the legacy charts put into ceph.conf (mon_addr
+      # :6789).
+      mon_data=$(ceph mon dump --format=json | python3 -c '
+    import json, sys
+    mons = json.load(sys.stdin)["mons"]
+    def addr(mon):
+        vec = mon["public_addrs"]["addrvec"]
+        v1 = [a["addr"] for a in vec if a["type"] == "v1"]
+        return (v1 or [vec[0]["addr"]])[0]
+    print(",".join("%s=%s" % (m["name"], addr(m)) for m in mons))')
+    else
+      field() {
+        kubectl -n "${src}" get secret rook-ceph-mon -o jsonpath="{.data.$1}" | base64 -d
+      }
+      fsid=$(field fsid)
+      username=$(field ceph-username)
+      key=$(field ceph-secret)
+      mon_data=$(kubectl -n "${src}" get configmap rook-ceph-mon-endpoints -o jsonpath='{.data.data}')
+    fi
+    echo "fsid ${fsid}, monitors ${mon_data}"
+    if [ -z "${fsid}" ] || [ -z "${key}" ] || [ -z "${mon_data}" ]; then
+      echo "could not read the fsid, the key or the monitors from ${src}"
+      exit 1
+    fi
+
+    # ceph-username and ceph-secret are the credentials Rook connects with;
+    # admin-secret carrying the same administrative key is what makes the
+    # external cluster admin-privileged.
+    kubectl -n "${dst}" create secret generic rook-ceph-mon \
+      --type=kubernetes.io/rook \
+      --from-literal=cluster-name="${dst}" \
+      --from-literal=fsid="${fsid}" \
+      --from-literal=admin-secret="${key}" \
+      --from-literal=mon-secret=mon-secret \
+      --from-literal=ceph-username="${username}" \
+      --from-literal=ceph-secret="${key}" \
+      --dry-run=client -o yaml | kubectl apply -f -
+    kubectl -n "${dst}" create configmap rook-ceph-mon-endpoints \
+      --from-literal=data="${mon_data}" \
+      --from-literal=mapping='{}' \
+      --from-literal=maxMonId=2 \
+      --dry-run=client -o yaml | kubectl apply -f -
+  args:
+    executable: /bin/bash
+  changed_when: true
+
+- name: Render the external CephCluster values
+  copy:
+    dest: /tmp/rook-external-cluster-values.yaml
+    mode: "0644"
+    content: |
+      # Rook's values-external.yaml, plus nothing deployed but the cluster
+      # resource itself.
+      operatorNamespace: {{ ceph_rook_namespace }}
+      clusterName: {{ ceph_external_cluster_name }}
+      toolbox:
+        enabled: false
+      monitoring:
+        enabled: false
+      cephClusterSpec:
+        # The provider's image, rather than the chart's default, for anything
+        # Rook runs on behalf of this cluster, such as detecting its version.
+        cephVersion:
+          image: {{ ceph_image }}
+        external:
+          enable: true
+        crashCollector:
+          disable: true
+        healthCheck:
+          daemonHealth:
+            mon:
+              disabled: false
+              interval: 45s
+      cephBlockPools: {}
+      cephFileSystems: {}
+      cephObjectStores: {}
+      cephBlockPoolsVolumeSnapshotClass:
+        enabled: false
+      cephFileSystemVolumeSnapshotClass:
+        enabled: false
+
+- name: Deploy the external CephCluster in {{ ceph_external_namespace }}
+  shell: |
+    set -x
+    helm upgrade --install --namespace {{ ceph_external_namespace }} \
+      rook-ceph-external \
+      rook-release/rook-ceph-cluster \
+      --version {{ ceph_rook_release }} \
+      -f /tmp/rook-external-cluster-values.yaml
+  args:
+    executable: /bin/bash
+  changed_when: true
+
+# An external cluster reports Connected rather than Ready. Rook reconciles
+# pools and clients only once it also has a Ceph health status, which it reads
+# through the connection, so wait for both.
+- name: Wait for the external CephCluster to connect
+  command: >
+    kubectl wait cephcluster/{{ ceph_external_cluster_name }}
+    --namespace={{ ceph_external_namespace }}
+    --for=jsonpath={.status.phase}=Connected
+    --timeout={{ ceph_wait_timeout }}s
+  changed_when: false
+
+- name: Wait for the external CephCluster to report Ceph health
+  shell: >
+    kubectl get cephcluster/{{ ceph_external_cluster_name }}
+    --namespace={{ ceph_external_namespace }}
+    -o jsonpath='{.status.ceph.health}'
+  register: _external_health
+  until: _external_health.stdout | length > 0
+  retries: 40
+  delay: 15
+  changed_when: false
+
+- name: Show the external CephCluster
+  command: >
+    kubectl get cephcluster/{{ ceph_external_cluster_name }}
+    --namespace={{ ceph_external_namespace }} -o yaml
+  changed_when: false
+...

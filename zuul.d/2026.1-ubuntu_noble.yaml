@@ -500,6 +500,18 @@
       cloudformation). Heat also keeps its ks_user_domain job, which this path
       does not replace, so the two provisioning styles coexist in one chart.
 
+      Ceph: glance, cinder and nova render CephBlockPool and CephClient custom
+      resources (manifests.ceph_resources) in their own namespace instead of
+      running storage-init jobs that create pools and cephx users with the
+      Ceph administrative key. Rook reconciles them through an external
+      CephCluster in the OpenStack namespace, connected to the Rook cluster in
+      the ceph namespace with the administrative key, and writes each key into
+      rook-ceph-client-<user> next to the services, which mount it directly
+      and wait for the resources to be Ready. Glance uses the rbd store here,
+      the only job that does, so that its pool and user are exercised too. The
+      verify-ceph-resources.sh step checks that every resource is Ready, that
+      every key secret exists, and that no storage-init job runs.
+
       The point of one job rather than one per resource kind is that a real
       deployment turns all of them on at once, and only a job that does the
       same can catch them interfering.
@@ -513,9 +525,34 @@
       - playbooks/deploy-compute-kit.yaml
     vars:
       osh_openstack_client_image_tag: "2026.1-ubuntu_noble"
+      osh_glance_backend: rbd
       osh_values_overrides:
         - "2026.1-ubuntu_noble.yaml"
+        - "ceph-crd.yaml"
         - "gateway.yaml"
+
+- job:
+    name: openstack-helm-crd-legacy-ceph-2026-1-ubuntu_noble
+    description: |
+      The crd job with a Ceph cluster that Rook does not manage. The cluster
+      is deployed by the legacy charts -- ceph-mon, ceph-osd, ceph-client and
+      ceph-provisioners -- in the ceph namespace, and only the Rook operator
+      is installed next to it. Rook connects to that cluster through an
+      external CephCluster in the OpenStack namespace, which it is given the
+      fsid, the administrative key and the monitor addresses of the legacy
+      cluster, and reconciles the CephBlockPool and CephClient resources that
+      glance, cinder and nova render there, exactly as in the crd job. The
+      ceph-etc configmap and the pvc-ceph-client-key secret in the OpenStack
+      namespace come from ceph-provisioners in client mode instead of
+      ceph-adapter-rook, and the "general" StorageClass from the
+      ceph-provisioners CSI driver.
+
+      This is the case for a deployment that still runs the legacy charts: it
+      can switch its OpenStack charts to the Ceph resources without moving
+      the cluster to Rook first.
+    parent: openstack-helm-crd-2026-1-ubuntu_noble
+    vars:
+      ceph_legacy_charts: true
 
 - job:
     name: openstack-helm-operators-2026-1-ubuntu_noble
@@ -526,7 +563,8 @@
       are rendered into -- mariadb_db.api_group to k8s.mariadb.com and
       rabbitmq_topology.api_group to rabbitmq.com -- so the upstream
       mariadb-operator and messaging-topology-operator reconcile them instead
-      of the openstack-helm controllers. Everything else is identical to the
+      of the openstack-helm controllers. The Ceph resources are Rook's in both
+      jobs. Everything else is identical to the
       crd job, which is what makes a difference between the two attributable to
       the reconciler. That interchangeability is the compatibility claim these
       resources exist to support, and this is the job that tests it.
@@ -555,8 +593,10 @@
       # deploy-*-operator playbooks above.
       mariadb_operator_enabled: true
       rabbitmq_operator_enabled: true
+      osh_glance_backend: rbd
       osh_values_overrides:
         - "2026.1-ubuntu_noble.yaml"
+        - "ceph-crd.yaml"
         - "gateway.yaml"
         - "mariadb-operator.yaml"
         - "rabbitmq-operator.yaml"

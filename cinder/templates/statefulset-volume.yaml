@@ -16,6 +16,7 @@ limitations under the License.
 {{- $envAll := . }}
 
 {{- $internal_ceph_backend := .Values.ceph_client.internal_ceph_backend }}
+{{- $cephVolume := eq "true" (include "cinder.utils.ceph_resources_volume" .) }}
 
 {{- $mounts_cinder_volume := .Values.pod.mounts.cinder_volume.cinder_volume }}
 {{- $mounts_cinder_volume_init := .Values.pod.mounts.cinder_volume.init_container }}
@@ -362,7 +363,16 @@ spec:
         {{- end }}
         - name: ceph-keyring
           secret:
+{{- if $cephVolume }}
+            {{- /* The key of the CephClient in ceph-resources.yaml, under the
+            file name the mounts above already read. */}}
+            secretName: rook-ceph-client-{{ (index .Values.conf.backends $internal_ceph_backend).rbd_user }}
+            items:
+              - key: userKey
+                path: key
+{{- else }}
             secretName: {{ .Values.secrets.rbd.volume | quote }}
+{{- end }}
         {{- if and .Values.ceph_client.enable_external_ceph_backend .Values.ceph_client.external_ceph.rbd_user }}
         - name: external-ceph-keyring
           secret:

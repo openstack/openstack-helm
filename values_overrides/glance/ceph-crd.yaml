@@ -1,0 +1,52 @@
+---
+# Declare the pool and the cephx user of the rbd store as CephBlockPool and
+# CephClient custom resources (templates/ceph-resources.yaml), instead of
+# creating them in the storage-init job with the Ceph administrative key. The
+# job is not needed at all: Rook writes the key into
+# rook-ceph-client-<user> in this namespace, and glance-api mounts it from
+# there.
+#
+# Rook reconciles the resources through an external CephCluster in this
+# namespace, which has to exist before this chart is deployed; see
+# roles/deploy-ceph/tasks/external.yaml.
+#
+# The resources exist only for the rbd store, so this file selects it.
+
+storage: rbd
+
+manifests:
+  ceph_resources: true
+  job_storage_init: false
+
+# glance-api waits until Rook has created the pool and the user, and has
+# written the key secret it mounts. The names are those of
+# conf.glance.rbd.rbd_store_pool and rbd_store_user. Helm replaces a list when
+# several values files set it, so this list repeats the Keystone User and
+# Endpoint that glance-api waits for by default.
+dependencies:
+  static:
+    api:
+      custom_resources:
+        - apiVersion: keystone.osh.openstack.org/v1alpha1
+          kind: User
+          name: glance-glance
+          conditions:
+            - type: Ready
+        - apiVersion: keystone.osh.openstack.org/v1alpha1
+          kind: Endpoint
+          name: glance-image
+          conditions:
+            - type: Ready
+        - apiVersion: ceph.rook.io/v1
+          kind: CephBlockPool
+          name: glance.images
+          fields:
+            - key: status.phase
+              value: Ready
+        - apiVersion: ceph.rook.io/v1
+          kind: CephClient
+          name: glance
+          fields:
+            - key: status.phase
+              value: Ready
+...

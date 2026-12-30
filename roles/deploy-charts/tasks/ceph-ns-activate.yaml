@@ -1,0 +1,47 @@
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# The counterpart of ceph-adapter-rook.yaml for a Ceph cluster deployed by the
+# legacy charts (roles/deploy-ceph/tasks/legacy.yaml): ceph-provisioners, in
+# client mode only, writes the ceph-etc configmap and the pvc-ceph-client-key
+# secret into the OpenStack namespace. The release has its own name because
+# the cluster-scoped objects of the chart are named after the release, and the
+# ceph-provisioners release in the Ceph namespace owns the default ones.
+---
+- name: Create the ceph-openstack-config values file
+  copy:
+    dest: /tmp/ceph-openstack-config.yaml
+    mode: "0644"
+    content: |
+      endpoints:
+        ceph_mon:
+          namespace: {{ ceph_cluster_namespace | default('ceph') }}
+      deployment:
+        storage_secrets: false
+        ceph: false
+        csi_rbd_provisioner: false
+        client_secrets: true
+        rgw_keystone_user_and_endpoints: false
+      bootstrap:
+        enabled: false
+      conf:
+        rgw_ks:
+          enabled: false
+
+- name: Deploy ceph-openstack-config
+  include_tasks: _install.yaml
+  vars:
+    osh_chart: ceph-provisioners
+    osh_release: ceph-openstack-config
+    osh_values_overrides:
+      - /tmp/ceph-openstack-config.yaml
+...
